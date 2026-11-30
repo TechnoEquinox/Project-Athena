@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Connor Bailey
 
+import { clientLabel } from './appointments'
 import { formatPhone } from './forms'
 
 export const WEEKDAYS = [
@@ -167,6 +168,15 @@ export function summarize(row) {
     return `${base} · Week 1: ${dayNames(row.windows, 0) || 'none'}; Week 2: ${dayNames(row.windows, 1) || 'none'}`
   }
   return `${base} · ${dayNames(row.windows, 0) || 'no days'}`
+}
+
+// Log appointment helper function
+export function logPrefill(booking) {
+  return {
+    client: { client_id: booking.client.client_id, label: clientLabel(booking.client) },
+    when: new Date(booking.starts_at),
+    techId: booking.tech.tech_id,
+  }
 }
 
 // ---------- time off (blocked days) ----------

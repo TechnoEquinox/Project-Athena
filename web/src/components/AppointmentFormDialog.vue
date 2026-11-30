@@ -25,6 +25,8 @@ import { listTechs } from '../techsApi'
 const props = defineProps({
   appointment: { type: Object, default: null },   // set when editing
   client: { type: Object, default: null },        // { client_id, label }: fixes the client
+  initialWhen: { type: Date, default: null },     // suggested date and time (a new log only)
+  defaultTechId: { type: Number, default: null }, // suggested tech; otherwise the signed-in user's tech id
 })
 const visible = defineModel('visible', { type: Boolean, default: false })
 const emit = defineEmits(['saved'])
@@ -59,7 +61,8 @@ watch(visible, async (open) => {
   if (!open) return
   form.value = emptyAppointmentForm(props.appointment, {
     client: props.client,
-    techId: auth.user?.tech_id ?? null,
+    when: props.initialWhen,
+    techId: props.defaultTechId ?? auth.user?.tech_id ?? null,
   })
   errors.value = {}
   error.value = ''

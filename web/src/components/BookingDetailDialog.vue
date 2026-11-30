@@ -16,7 +16,7 @@ import {
 import { useAuth } from '../stores/auth'
 
 const props = defineProps({ bookingId: { type: Number, default: null } })
-const emit = defineEmits(['changed'])
+const emit = defineEmits(['changed', 'log'])
 const visible = defineModel('visible', { type: Boolean, default: false })
 
 const auth = useAuth()
@@ -26,6 +26,7 @@ const busy = ref(false)
 const moving = ref(false)
 const newStart = ref(null)
 const confirmDelete = ref(false)
+const askLog = ref(false)
 
 const canEdit = computed(
   () => auth.canWrite && booking.value &&
@@ -61,6 +62,16 @@ async function run(action, { close = false } = {}) {
     confirmDelete.value = false
   } finally {
     busy.value = false
+  }
+}
+
+// Marks the booking Compelted. With logNow, the calendar then opens the Log Appointment form.
+async function completeAndMaybeLog(logNow) {
+  await run(() => updateBooking(booking.value.booking_id, { status: 'completed' }))
+  askLog.value = false
+  if (logNow && booking.value?.status === 'completed') {
+    emit('log', booking.value)
+    visible.value = false
   }
 }
 
@@ -107,12 +118,21 @@ const remove = () => run(async () => {
         <Button v-if="isScheduled" label="Reschedule" text @click="moving = true" />
         <Button v-if="isScheduled" label="Cancel appointment" text severity="secondary" :loading="busy" @click="setStatus('cancelled')" />
         <Button v-if="isScheduled" label="No-show" text severity="secondary" :loading="busy" @click="setStatus('no_show')" />
-        <Button v-if="isScheduled" label="Completed" text :loading="busy" @click="setStatus('completed')" />
+        <Button v-if="isScheduled" label="Completed" text :loading="busy" @click="askLog = true" />
         <Button v-if="!isScheduled" label="Reopen" text :loading="busy" @click="setStatus('scheduled')" />
         <Button label="Delete" text severity="danger" @click="confirmDelete = true" />
       </template>
       <Button label="Close" severity="secondary" @click="visible = false" />
       </div>
+    </template>
+  </Dialog>
+
+  <Dialog v-model:visible="askLog" modal header="Appointment completed" :style="{ width: '26rem', maxWidth: '95vw' }">
+    <p>Would you like to log this appointment now, or do it later?</p>
+    <p class="muted">Either way, it is marked Completed on the calendar.</p>
+    <template #footer>
+      <Button label="Do this later" text severity="secondary" :disabled="busy" @click="completeAndMaybeLog(false)" />
+      <Button label="Log appointment" :loading="busy" @click="completeAndMaybeLog(true)" />
     </template>
   </Dialog>
 

@@ -28,7 +28,7 @@ export const toApiTime = (date) => date.toISOString()
 
 const sortedIds = (list) => [...new Set(list ?? [])].sort((a, b) => a - b)
 
-export function emptyAppointmentForm(appt = null, { now = new Date(), client = null, techId = null } = {}) {
+export function emptyAppointmentForm(appt = null, { now = new Date(), client = null, techId = null, when = null } = {}) {
   if (appt) {
     return {
       client: { client_id: appt.client.client_id, label: clientLabel(appt.client) },
@@ -41,7 +41,8 @@ export function emptyAppointmentForm(appt = null, { now = new Date(), client = n
     }
   }
   return {
-    client, when: new Date(now), location_id: null, length_minutes: null,
+    // A time can be suggested, but a new log cannot be in the future
+    client, when: when && when < now ? new Date(when) : new Date(now), location_id: null, length_minutes: null,
     notes: '', device_ids: [], tech_id: techId,
   }
 }

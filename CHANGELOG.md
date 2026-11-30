@@ -29,3 +29,7 @@
 - Added the ability to block off days on the calendar for both a single navigator, and for the entire Digital Navigation staff
 - Added appointment offsets, so available appointment times are staggered in a Digital Navigator's schedule
 - Added a new calendar tab that allows Digital Navigation staff to see upcoming and past appointments
+
+## v0.5.1
+- Improved the workflow when marking a appointment as completed from the calendar. Athena will now ask the user if they want to also log the appointment
+- Added auto-fill of appointment details into the log appointment dialog when the dialog is opened from completing an appointment on the calendar

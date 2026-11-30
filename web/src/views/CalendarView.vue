@@ -10,11 +10,12 @@ import interactionPlugin from '@fullcalendar/interaction'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import AppointmentFormDialog from '../components/AppointmentFormDialog.vue'
 import BookingDialog from '../components/BookingDialog.vue'
 import BookingDetailDialog from '../components/BookingDetailDialog.vue'
 import { listBookings, listNavigators, listTimeOff } from '../schedulingApi'
 import {
-  colorMap, navigatorName, schedulingErrorMessage, timeOffEvents, toCalendarEvents, toLocalISODate,
+  colorMap, logPrefill, navigatorName, schedulingErrorMessage, timeOffEvents, toCalendarEvents, toLocalISODate,
 } from '../lib/scheduling'
 import { useAuth } from '../stores/auth'
 
@@ -28,6 +29,8 @@ const range = ref(null)
 
 const booking = ref({ open: false, date: null })
 const detail = ref({ open: false, id: null })
+const logging = ref({ open: false, prefill: null })
+const logged = ref(null)
 
 const filterOptions = computed(() => [
   { label: 'All navigators', value: ALL },
@@ -105,6 +108,10 @@ const options = {
     </li>
   </ul>
   <Message v-if="error" severity="error" :closable="false" class="mb">{{ error }}</Message>
+  <Message v-if="logged" severity="success" :closable="true" class="mb" @close="logged = null">
+    Appointment logged successfully
+    <router-link :to="{ name: 'appointment', params: { id: logged.appointment_id } }">View the appointment</router-link>
+  </Message>
 
   <FullCalendar :options="{ ...options, events }" />
 
@@ -112,7 +119,17 @@ const options = {
     v-model:visible="booking.open" :navigators="navigators" :initial-date="booking.date"
     :initial-tech-id="filter === ALL ? null : filter" @saved="loadEvents"
   />
-  <BookingDetailDialog v-model:visible="detail.open" :booking-id="detail.id" @changed="loadEvents" />
+  <BookingDetailDialog
+    v-model:visible="detail.open" :booking-id="detail.id" @changed="loadEvents"
+    @log="(b) => (logging = { open: true, prefill: logPrefill(b) })"
+  />
+  <AppointmentFormDialog
+    v-model:visible="logging.open"
+    :client="logging.prefill?.client ?? null"
+    :initial-when="logging.prefill?.when ?? null"
+    :default-tech-id="logging.prefill?.techId ?? null"
+    @saved="(a) => (logged = a)"
+  />
 </template>
 
 <style scoped>

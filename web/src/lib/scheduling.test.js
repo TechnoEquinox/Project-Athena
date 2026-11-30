@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  addDaysISO, affectedMessage, buildTimeOffPayload, emptyTimeOffForm, formatDateRange, formFromTimeOff,
+  addDaysISO, affectedMessage, logPrefill, buildTimeOffPayload, emptyTimeOffForm, formatDateRange, formFromTimeOff,
   timeOffEvents, timeOffProblem, timeOffWho,
   availabilityProblem, buildAvailabilityPayload, buildDays, buildWindows, colorMap, contactRows,
   cycleWeekNumber, formFromAvailability, mondayOf, parseLocalDate, schedulingErrorMessage, summarize,
@@ -285,5 +285,18 @@ describe('time off', () => {
       expect(affectedMessage(3)).toMatch(/^3 booked appointments are already/)
       expect(affectedMessage(3)).toMatch(/Nothing was changed/)
     })
+  })
+})
+
+describe('logPrefill', () => {
+  const b = booking({ client: { client_id: 9, first_name: 'Ada', last_name: 'Lovelace' }, tech: { tech_id: 4, first_name: 'Pat', last_name: 'Lee' } })
+
+  it('fixes the client with the same "Last, First" label the log form uses', () => {
+    expect(logPrefill(b).client).toEqual({ client_id: 9, label: 'Lovelace, Ada' })
+  })
+  it('suggests the booked start time and the booked navigator', () => {
+    const p = logPrefill(b)
+    expect(p.when).toEqual(new Date('2030-01-07T14:00:00+00:00'))
+    expect(p.techId).toBe(4)
   })
 })

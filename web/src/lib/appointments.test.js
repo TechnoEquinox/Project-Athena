@@ -78,6 +78,21 @@ describe('emptyAppointmentForm', () => {
     expect(form.tech_id).toBe(2)
   })
 
+  it('starts at a suggested time that has already passed', () => {
+    const earlier = new Date(2026, 10, 10, 9, 0, 0)
+    const form = emptyAppointmentForm(null, { now: NOW, when: earlier })
+    expect(form.when).toEqual(earlier)
+    expect(form.when).not.toBe(earlier)     // a copy, so editing the form can't change the caller's date
+  })
+
+  it('caps a suggested time in the future at now, since a log cannot be in the future', () => {
+    expect(emptyAppointmentForm(null, { now: NOW, when: new Date(2026, 10, 10, 15, 0, 0) }).when).toEqual(NOW)
+  })
+
+  it('treats no suggested time as now', () => {
+    expect(emptyAppointmentForm(null, { now: NOW, when: null }).when).toEqual(NOW)
+  })
+
   it('prefills from an existing appointment', () => {
     expect(emptyAppointmentForm(appt)).toEqual({
       client: { client_id: 5, label: 'Lovelace, Ada' },
