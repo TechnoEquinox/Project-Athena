@@ -16,7 +16,6 @@ Project Athena is the open source CRM tooling for Connecticut Public Libraries i
   - [2. Copy the certificate to staff computers](#2-copy-the-certificate-to-staff-computers)
   - [3. Sign in and set up two-step verification](#3-sign-in-and-set-up-two-step-verification)
   - [4. Set up your library](#4-set-up-your-library)
-  - [5. Save your secrets offline](#5-save-your-secrets-offline)
 - [Everyday commands](#everyday-commands)
 - [Backups](#backups)
   - [Your Backup Key](#your-backup-key)
@@ -142,6 +141,18 @@ In the **Admin** page, add your **locations** first, then **navigators** (these 
 1. *admin* - Can access everything, including server administration settings
 2. *manager* - Has read-only access, cannot make any changes
 3. *navigator* - Can read/write clients, appointments, and calls for day-to-day usage
+
+Once you have setup all of the roles for your organization, you'll want to set the schedule for your Digital Navigators. Admins can set a Digital Navigator's schedule by completing the following:
+1. Open the **Admin** page, navigate to **Navigator Availability**
+2. Here you will see a list of your Navigators setup in the previous step. Click the **Set up** button next to the desired navigator
+3. Next, set the length of appointments, any down-time between appointments, and the calendar color
+4. Finally, you have the ability to set the schedule your navigators will be taking appointments during. You can add multiple different blocks during the day, or just set one block. This will depend on how your organization runs their Digital Navigation program. Athena automatically takes into account the appointment length, and down-time to create appointment blocks through the day. If your organization has an alternating week schedule, you can select the **Alternating weeks** tab, and you will be prompted to set a unique schedule for both Week 1 and Week 2
+5. Click **Save** to lock in the schedule
+
+You can also block certain days from Digital Navigator's schedules. This can be useful for holidays, paid time off, or staff development days. 
+1. Open the **Admin** page, navigate to **Navigator Availability**
+2. Scroll down to **Blocked days** and click the button **Blocked days**
+3. Here, you can fill in single/multiple days that you want blocked off on the schedule. This block can be applied to all navigators, or specific navigators. Make sure to enter a description that will be displayed on the Calendar
 
 ## Everyday commands
 
