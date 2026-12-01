@@ -15,9 +15,13 @@ import json
 import os
 import re
 import shutil
+import hashlib
 import subprocess
 import sys
+import tarfile
 import time
+import urllib.request
+import urllib.error
 
 AGENT_DIR = os.environ.get("ATHENA_AGENT_DIR", "/var/lib/athena/agent")
 ATHENA_DIR = os.environ.get("ATHENA_DIR", "/opt/athena")
@@ -34,6 +38,14 @@ HISTORY_POINTS = 1440   # one point a minute = 24 hours
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
 SIZES_EVERY = 600       # seconds beteen measurements of the Athena folder and the database
 BACKUP_RE = re.compile(r"^athena-backup-\d{8}-\d{6}\.tar\.age$")
+RELEASE_REPO = os.environ.get("ATHENA_RELEASE_REPO", "TechnoEquinox/Project-Athena")
+RELEASE_API = os.environ.get("ATHENA_RELEASE_API", f"https://api.github.com/repos/{RELEASE_REPO}/releases/latest")
+RELEASE_DOWNLOADS = os.environ.get("ATHENA_RELEASE_DOWNLOADS", f"https://github.com/{RELEASE_REPO}/releases/download/")
+UPGRADE_DIR = os.path.join(STATE_DIR, "upgrade")
+TAG_RE = re.compile(r"^v(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
+MAX_TARBALL = 300 * 1024 * 1024  # the max expected size of the tar
+MIN_FREE_BYTES = 2 * 1024 ** 3   # building the new version needs room
+NOTES_MAX = 4000
 
 REQUESTS = os.path.join(AGENT_DIR, "requests")
 OUT = os.path.join(AGENT_DIR, "out")
@@ -78,6 +90,17 @@ ACTIONS = {
     "docker-cleanup": {
         "label": "Clean up unused Docker files",
         "steps": _steps(["docker", "image", "prune", "-f"], ["docker", "builder", "prune", "-f"]),
+    },
+    "check-athena-update": {
+        "label": "Check for an Athena update",
+        "steps": [],
+        "after": "athena_check",
+    },
+    "apply-athena-update": {
+        "label": "Install the Athena update",
+        "steps": [],
+        "after": "athena_apply",
+        "env": {"ATHENA_DIR": ATHENA_DIR},
     },
     "reboot": {
         "label": "Restart the server",
@@ -200,6 +223,15 @@ def run_job(req):
                 ok, message = False, f"A step failed (exit code {rc}). See the log."
                 break
         after = spec.get("after")
+        if ok and after in ("athena_check", "athena_apply"):
+            try:
+                message = (check_athena_update if after == "athena_check" else apply_athena_update)(lf)
+            except UpgradeError as e:
+                ok, message = False, str(e)
+                lf.write(f"\n[stopped] {e}\n")
+            except Exception as e:  # keep the job record honest, whatever went wrong
+                ok, message = False, "Something unexpected went wrong. See the log."
+                lf.write(f"\n[unexpected problem] {type(e).__name__}: {e}\n")
         if ok and after == "parse_updates":
             try:
                 parse_updates(lf)
@@ -238,6 +270,147 @@ def parse_updates(lf=None):
         lf.write(f"\n{len(pkgs)} package(s) can be updated.\n")
     return data
 
+# ------ Athena Updates ------
+class UpgradeError(Exception):
+    """A problem with checking for or installing an Athena update."""
+
+def parse_version(text):
+    """'v1.2.3' or '1.2.3' -> (1, 2, 3), or None."""
+    m = TAG_RE.match(f"v{str(text or '').strip().lstrip('v')}")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def installed_version():
+    try:
+        with open(os.path.join(ATHENA_DIR, "VERSION")) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+def http_get(url, limit):
+    """Download a web address (https only) and return its bytes. Refuses anything bigger than limit."""
+    if not url.startswith("https://") and not os.environ.get("ATHENA_AGENT_TEST"):
+        raise UpgradeError("Refused to download from a non-secure address.")
+    req = urllib.request.Request(url, headers={"User-Agent": "athena-agent", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read(limit + 1)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise UpgradeError("GitHub has no published release to update to. Submit an issue at 'https://github.com/TechnoEquinox/Project-Athena' to report this.")
+        if e.code in (403, 429):
+            raise UpgradeError("GitHub is limiting requests from this server right now. Try again in an hour.")
+        raise UpgradeError(f"GitHub answered with an error (HTTP {e.code}). Try again later.")
+    except Exception as e:
+        raise UpgradeError(f"Could not reach GitHub ({type(e).__name__}). Check that this server can reach the internet.")
+    if len(data) > limit:
+        raise UpgradeError("The download was larger than expected, so it was refused.")
+    return data
+
+def fetch_release():
+    """Ask GitHub for the latest published release. Returns {tag, version, notes, published_at}."""
+    try:
+        rel = json.loads(http_get(RELEASE_API, 2_000_000))
+    except ValueError:
+        raise UpgradeError("GitHub's answer was not understood.")
+    if not isinstance(rel, dict) or rel.get("draft") or rel.get("prerelease"):
+        raise UpgradeError("There is no published release yet.")
+    tag = rel.get("tag_name")
+    if not isinstance(tag, str) or not TAG_RE.match(tag):
+        raise UpgradeError("The latest release has a version name Athena does not recognise.")
+    names = {a.get("name") for a in rel.get("assets", []) if isinstance(a, dict)}
+    if f"athena-{tag}.tar.gz" not in names or f"athena-{tag}.tar.gz.sha256" not in names:
+        raise UpgradeError(f"Release {tag} does not have its install files attached yet. Try again later.")
+    notes = rel.get("body") if isinstance(rel.get("body"), str) else ""
+    return {"tag": tag, "version": tag[1:], "notes": notes[:NOTES_MAX], "published_at": rel.get("published_at") or ""}
+
+def check_athena_update(lf=None):
+    cur = installed_version()
+    rel = fetch_release()
+    newer = parse_version(rel["version"]) is not None and parse_version(cur) is not None \
+        and parse_version(rel["version"]) > parse_version(cur)
+    write_json(os.path.join(OUT, "athena-update.json"), {
+        "checked_at": now(), "installed": cur, "latest": rel["version"], "available": bool(newer),
+        "notes": rel["notes"] if newer else "", "published_at": rel["published_at"]})
+    msg = f"Athena {rel['version']} is available." if newer else f"Athena is up to date ({cur})."
+    if lf:
+        lf.write(f"\n{msg}\n")
+    return msg
+
+def _safe_extract(tarpath, dest, top):
+    """Unpack the release, refusing anything that could write outside dest or is not a plain file/folder."""
+    with tarfile.open(tarpath, "r:gz") as tf:
+        members = tf.getmembers()
+        for m in members:
+            parts = m.name.split("/")
+            if m.name.startswith("/") or ".." in parts or parts[0] != top:
+                raise UpgradeError("The download contains unexpected paths, so it was refused.")
+            if not (m.isfile() or m.isdir()):
+                raise UpgradeError("The download contains unexpected file types, so it was refused.")
+            m.uid = m.gid = 0
+            m.uname = m.gname = ""
+        tf.extractall(dest, members=members)
+
+def apply_athena_update(lf):
+    cur = installed_version()
+    rel = fetch_release()
+    if parse_version(cur) is None or not parse_version(rel["version"]) > parse_version(cur):
+        raise UpgradeError(f"Athena is already up to date ({cur or 'unknown version'}). Nothing was changed.")
+    tag, ver = rel["tag"], rel["version"]
+    name = f"athena-{tag}.tar.gz"
+    if shutil.disk_usage(STATE_DIR if os.path.isdir(STATE_DIR) else "/").free < MIN_FREE_BYTES:
+        raise UpgradeError("There is not enough free disk space to install the update (about 2 GB is needed).")
+    lf.write(f"Installing Athena {ver} (currently {cur}).\n")
+    shutil.rmtree(UPGRADE_DIR, ignore_errors=True)
+    os.makedirs(UPGRADE_DIR, mode=0o700)
+    try:
+        base = f"{RELEASE_DOWNLOADS}{tag}/"
+        lf.write("Downloading...\n"); lf.flush()
+        data = http_get(base + name, MAX_TARBALL)
+        expected = http_get(base + name + ".sha256", 1024).decode("utf-8", "replace").split()
+        if not expected or not re.fullmatch(r"[0-9a-f]{64}", expected[0].lower()) \
+                or (len(expected) > 1 and expected[1].lstrip("*") != name):
+            raise UpgradeError("The checksum file for this release is not valid, so nothing was installed.")
+        if hashlib.sha256(data).hexdigest() != expected[0].lower():
+            raise UpgradeError("The download does not match its checksum, so nothing was installed.")
+        lf.write("Checksum matches.\n")
+        tarpath = os.path.join(UPGRADE_DIR, name)
+        with open(tarpath, "wb") as f:
+            f.write(data)
+        del data
+        src_parent = os.path.join(UPGRADE_DIR, "src")
+        os.makedirs(src_parent)
+        top = f"athena-{tag}"
+        _safe_extract(tarpath, src_parent, top)
+        src = os.path.join(src_parent, top)
+        try:
+            unpacked = open(os.path.join(src, "VERSION")).read().strip()
+        except OSError:
+            unpacked = ""
+        script = os.path.join(src, "installer", "upgrade.sh")
+        if unpacked != ver or not os.path.isfile(script):
+            raise UpgradeError("The download is not the release it claims to be, so nothing was installed.")
+        lf.write("Unpacked. Starting the upgrade (a backup is taken first)...\n\n"); lf.flush()
+        try:
+            rc = subprocess.run(["bash", script], stdout=lf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                cwd=src, env=dict(os.environ, ATHENA_DIR=ATHENA_DIR, ATHENA_UPGRADE_FROM=cur),
+                                timeout=7200).returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            lf.write(f"[could not run: {e}]\n")
+            rc = 1
+        if rc != 0:
+            raise UpgradeError(f"The upgrade stopped before it finished (exit code {rc}). A backup was made first. "
+                               "See the log for more details.")
+    finally:
+        shutil.rmtree(UPGRADE_DIR, ignore_errors=True)
+    write_json(os.path.join(OUT, "athena-update.json"), {
+        "checked_at": now(), "installed": ver, "latest": ver, "available": False, "notes": "",
+        "published_at": rel["published_at"]})
+    try:
+        health()
+    except Exception as e:
+        log(f"could not refresh health after the upgrade: {e}")
+    return f"Athena was updated from {cur} to {ver}."
 
 def prune_jobs():
     files = sorted((os.path.join(STATUS, f) for f in os.listdir(STATUS) if f.endswith(".json")),

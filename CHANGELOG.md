@@ -33,3 +33,7 @@
 ## v0.5.1
 - Improved the workflow when marking a appointment as completed from the calendar. Athena will now ask the user if they want to also log the appointment
 - Added auto-fill of appointment details into the log appointment dialog when the dialog is opened from completing an appointment on the calendar
+
+## v0.6.0
+- Admins can now check for and install new Athena versions from the Maintenance tab
+- Added a GitHub Action that attaches the install files and a checksum to each release

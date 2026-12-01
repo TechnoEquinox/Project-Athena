@@ -1,0 +1,45 @@
+# Builds the install files for a release and attaches them to it.
+#
+# To publish a version:  1) set VERSION and CHANGELOG.md, merge to main
+#                        2) on GitHub, create a Release whose tag is v<VERSION> (for example v0.6.0) and publish it
+# This workflow then attaches athena-v<VERSION>.tar.gz and athena-v<VERSION>.tar.gz.sha256.
+# The Maintenance page downloads those two files and checks the checksum before installing.
+name: Release files
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Check the tag matches the VERSION file
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Tag '$TAG' must look like v1.2.3"; exit 1; }
+          [ "$TAG" = "v$(tr -d '[:space:]' < VERSION)" ] || { echo "Tag $TAG does not match VERSION ($(cat VERSION))"; exit 1; }
+
+      - name: Build the files
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          git archive --format=tar --prefix="athena-$TAG/" "$TAG" | gzip -n -9 > "athena-$TAG.tar.gz"
+          sha256sum "athena-$TAG.tar.gz" > "athena-$TAG.tar.gz.sha256"
+          cat "athena-$TAG.tar.gz.sha256"
+
+      - name: Attach them to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "athena-$TAG.tar.gz" "athena-$TAG.tar.gz.sha256" --clobber

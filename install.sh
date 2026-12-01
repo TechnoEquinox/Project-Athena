@@ -31,8 +31,8 @@ cat <<BANNER
     3. build and start Athena,
     4. turn on a firewall limited to your library network,
     5. schedule nightly cleanup tasks and encrypted backups.
-  This setup takes about 10 minutes. Nothing is sent anywhere: Athena has no
-  tracking and does not report back to anyone.
+  This setup takes about 10 minutes. Athena has no tracking and does not
+  report back to anyone. It only contacts GitHub when an administrator asks it to check for an update.
 BANNER
 confirm "Ready to begin?" y || die "Cancelled. Nothing was changed."
 

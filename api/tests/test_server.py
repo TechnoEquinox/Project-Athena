@@ -23,6 +23,7 @@ READ_ENDPOINTS = [
     ("GET", "/api/admin/server/health"),
     ("GET", "/api/admin/server/history"),
     ("GET", "/api/admin/server/updates"),
+    ("GET", "/api/admin/server/athena-update"),
     ("GET", "/api/admin/server/backups"),
     ("GET", "/api/admin/server/jobs"),
     ("GET", f"/api/admin/server/jobs/{JOB}"),
@@ -194,7 +195,7 @@ def test_non_json_body(client, admin):
     assert resp.status_code == 400
 
 
-@pytest.mark.parametrize("action", ["apply-updates", "restart-services", "reboot"])
+@pytest.mark.parametrize("action", ["apply-updates", "apply-athena-update", "restart-services", "reboot"])
 def test_dangerous_actions_need_the_password(app, client, admin, action):
     assert post_job(client, admin, action=action).status_code == 400
     assert requests_waiting(admin.dir) == []
@@ -207,6 +208,22 @@ def test_dangerous_actions_need_the_password(app, client, admin, action):
     assert resp.status_code == 202
     assert requests_waiting(admin.dir) != []
 
+def test_athena_update_status(client, admin):
+    assert client.get("/api/admin/server/athena-update").get_json() == {"athena_update": None}
+    write_out(admin.dir, "athena-update.json", {"installed": "0.5.1", "latest": "0.6.0", "available": True})
+    assert client.get("/api/admin/server/athena-update").get_json()["athena_update"]["latest"] == "0.6.0"
+
+def test_checking_for_an_athena_update_needs_no_password_and_is_audited(app, client, admin):
+    assert post_job(client, admin, action="check-athena-update").status_code == 202
+    [row] = audit_rows(app, "server_job_requested")
+    assert row.detail == {"action": "check-athena-update"}
+
+def test_the_request_cannot_choose_the_version(client, admin):
+    assert post_job(client, admin, action="apply-athena-update", version="9.9.9", url="http://evil", **pw()).status_code == 202
+    [name] = requests_waiting(admin.dir)
+    body = json.loads((admin.dir / "requests" / name).read_text())
+    assert set(body) == {"id", "action", "requested_at", "requested_by"}
+    assert body["action"] == "apply-athena-update"
 
 def test_password_never_reaches_the_audit_log(app, client, admin):
     post_job(client, admin, action="reboot", **pw())

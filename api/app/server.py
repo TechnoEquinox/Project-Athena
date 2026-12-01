@@ -30,6 +30,8 @@ ACTIONS = {
     "backup": False,
     "check-updates": False,
     "apply-updates": True,
+    "check-athena-update": False,
+    "apply-athena-update": True,
     "restart-services": True,
     "docker-cleanup": False,
     "reboot": True,
@@ -133,6 +135,13 @@ def updates():
     _, out = _dirs()
     data = _read_json(os.path.join(out, "updates.json"))
     return jsonify(updates=data if isinstance(data, dict) else None)
+
+@bp.get("/athena-update")
+@roles_required("admin")
+def athena_update():
+    _, out = _dirs()
+    data = _read_json(os.path.join(out, "athena-update.json"))
+    return jsonify(athena_update=data if isinstance(data, dict) else None)
 
 @bp.get("/backups")
 @roles_required("admin")

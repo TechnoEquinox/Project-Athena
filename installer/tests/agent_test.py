@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Connor Bailey
 """Tests for installer/files/athena-agent.   python3 installer/tests/agent_test.py"""
+import hashlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
+import tarfile
 import sys
 import tempfile
 import time
@@ -267,10 +270,218 @@ class Actions(unittest.TestCase):
         mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_real", real))
         real.exec_module(mod)
         self.assertEqual(set(mod.ACTIONS), {"backup", "check-updates", "apply-updates", "restart-services",
-                                            "docker-cleanup", "reboot"})
+                                            "docker-cleanup", "reboot", "check-athena-update", "apply-athena-update"})
+        # the Athena update actions run no fixed commands of their own and take nothing from a request
+        for name in ("check-athena-update", "apply-athena-update"):
+            self.assertEqual(mod.ACTIONS[name]["steps"], [])
         # cleanup only removes unused leftovers: never "-a" (all unused images) or volumes
         flat = [part for step in mod.ACTIONS["docker-cleanup"]["steps"] for part in step]
         self.assertNotIn("-a", flat); self.assertNotIn("volume", flat); self.assertNotIn("system", flat)
+
+class AthenaUpdate(Base):
+    """Checking for and installing a new Athena release. (Checking against a fake GitHub repo)"""
+    TAG = "v0.6.0"
+
+    def setUp(self):
+        super().setUp()
+        import shutil
+        shutil.rmtree(agent.ATHENA_DIR, ignore_errors=True)
+        os.makedirs(agent.ATHENA_DIR)
+        open(os.path.join(agent.ATHENA_DIR, "VERSION"), "w").write("0.5.1\n")
+        agent.UPGRADE_DIR = os.path.join(TMP, "upgrade")
+        agent.MIN_FREE_BYTES = 0
+        self.marker = os.path.join(TMP, "upgraded")
+        if os.path.exists(self.marker):
+            os.remove(self.marker)
+        self.release = {"tag_name": self.TAG, "body": "Fixes things.", "published_at": "2026-12-01T00:00:00Z",
+                        "assets": [{"name": f"athena-{self.TAG}.tar.gz"}, {"name": f"athena-{self.TAG}.tar.gz.sha256"}]}
+        self.files = {}
+        self.fetched = []
+        agent.http_get = self.fake_get
+        self.set_tarball()
+
+    def fake_get(self, url, limit):
+        self.fetched.append(url)
+        if url == agent.RELEASE_API:
+            return json.dumps(self.release).encode()
+        if url in self.files:
+            return self.files[url]
+        raise agent.UpgradeError("not found")
+
+    def set_tarball(self, version="0.6.0", script=None, extra=None, tag=None, digest=None):
+        tag = tag or self.TAG
+        script = script if script is not None else f"#!/bin/bash\necho upgraded > {self.marker}\n"
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            def add(name, data, mode=0o644):
+                ti = tarfile.TarInfo(name); ti.size = len(data); ti.mode = mode
+                tf.addfile(ti, io.BytesIO(data))
+            add(f"athena-{tag}/VERSION", (version + "\n").encode())
+            add(f"athena-{tag}/installer/upgrade.sh", script.encode(), 0o755)
+            for name, data in (extra or {}).items():
+                add(name, data)
+        data = buf.getvalue()
+        name = f"athena-{tag}.tar.gz"
+        base = f"{agent.RELEASE_DOWNLOADS}{tag}/"
+        self.files[base + name] = data
+        self.files[base + name + ".sha256"] = f"{digest or hashlib.sha256(data).hexdigest()}  {name}\n".encode()
+
+    def lf(self):
+        return open(os.path.join(TMP, "lf.txt"), "w+")
+
+    def update_file(self):
+        return json.load(open(os.path.join(agent.OUT, "athena-update.json")))
+
+    def test_versions(self):
+        self.assertEqual(agent.parse_version("v1.2.3"), (1, 2, 3))
+        self.assertEqual(agent.parse_version("0.5.1"), (0, 5, 1))
+        for bad in ("", None, "1.2", "v1.2.3-rc1", "1.2.3; rm -rf /", "../1.2.3"):
+            self.assertIsNone(agent.parse_version(bad), bad)
+        self.assertGreater(agent.parse_version("0.10.0"), agent.parse_version("0.9.9"))
+
+    def test_check_finds_a_newer_release(self):
+        agent.ensure_dirs()
+        msg = agent.check_athena_update()
+        self.assertIn("0.6.0", msg)
+        u = self.update_file()
+        self.assertTrue(u["available"]); self.assertEqual((u["installed"], u["latest"]), ("0.5.1", "0.6.0"))
+        self.assertEqual(u["notes"], "Fixes things.")
+
+    def test_check_says_up_to_date_for_same_or_older(self):
+        agent.ensure_dirs()
+        for tag in ("v0.5.1", "v0.4.0"):
+            self.release.update(tag_name=tag, assets=[{"name": f"athena-{tag}.tar.gz"}, {"name": f"athena-{tag}.tar.gz.sha256"}])
+            self.assertIn("up to date", agent.check_athena_update())
+            self.assertFalse(self.update_file()["available"])
+            self.assertEqual(self.update_file()["notes"], "")
+
+    def test_check_refuses_drafts_prereleases_odd_tags_and_missing_files(self):
+        agent.ensure_dirs()
+        for change in ({"draft": True}, {"prerelease": True}, {"tag_name": "latest"}, {"tag_name": "v1.0"}, {"assets": []},
+                       {"assets": [{"name": f"athena-{self.TAG}.tar.gz"}]}):
+            rel = dict(self.release, **change)
+            self.release = rel
+            with self.assertRaises(agent.UpgradeError, msg=str(change)):
+                agent.check_athena_update()
+            self.release = {k: v for k, v in rel.items() if k not in change} | {
+                "assets": [{"name": f"athena-{self.TAG}.tar.gz"}, {"name": f"athena-{self.TAG}.tar.gz.sha256"}],
+                "tag_name": self.TAG}
+
+    def test_notes_are_capped(self):
+        agent.ensure_dirs()
+        self.release["body"] = "x" * 50000
+        agent.check_athena_update()
+        self.assertLessEqual(len(self.update_file()["notes"]), agent.NOTES_MAX)
+
+    def test_apply_installs_and_records_it(self):
+        agent.ensure_dirs()
+        lf = self.lf()
+        msg = agent.apply_athena_update(lf)
+        lf.flush(); lf.seek(0)
+        self.assertIn("0.5.1 to 0.6.0", msg)
+        self.assertTrue(os.path.exists(self.marker))
+        self.assertFalse(os.path.exists(agent.UPGRADE_DIR))     # the download is cleaned up
+        self.assertFalse(self.update_file()["available"])
+        self.assertIn("Checksum matches", lf.read())
+
+    def test_apply_only_downloads_the_release_it_looked_up(self):
+        agent.ensure_dirs()
+        agent.apply_athena_update(self.lf())
+        for url in self.fetched[1:]:
+            self.assertTrue(url.startswith(f"{agent.RELEASE_DOWNLOADS}{self.TAG}/athena-{self.TAG}.tar.gz"), url)
+
+    def test_apply_refuses_a_download_that_does_not_match_its_checksum(self):
+        agent.ensure_dirs()
+        self.set_tarball(digest="0" * 64)
+        with self.assertRaisesRegex(agent.UpgradeError, "checksum"):
+            agent.apply_athena_update(self.lf())
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertFalse(os.path.exists(agent.UPGRADE_DIR))
+
+    def test_apply_refuses_a_garbled_checksum_file(self):
+        agent.ensure_dirs()
+        self.set_tarball()
+        key = f"{agent.RELEASE_DOWNLOADS}{self.TAG}/athena-{self.TAG}.tar.gz.sha256"
+        for bad in (b"", b"nothex  x\n", b"a" * 64 + b"  other-file.tar.gz\n"):
+            self.files[key] = bad
+            with self.assertRaisesRegex(agent.UpgradeError, "checksum file"):
+                agent.apply_athena_update(self.lf())
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_apply_refuses_paths_that_escape_and_links(self):
+        agent.ensure_dirs()
+        for extra in ({"../escape.txt": b"x"}, {"/etc/evil": b"x"}, {"other-top/file": b"x"}):
+            self.set_tarball(extra=extra)
+            with self.assertRaisesRegex(agent.UpgradeError, "unexpected"):
+                agent.apply_athena_update(self.lf())
+        self.assertFalse(os.path.exists(os.path.join(TMP, "escape.txt")))
+        # a symlink
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            ti = tarfile.TarInfo(f"athena-{self.TAG}/link"); ti.type = tarfile.SYMTYPE; ti.linkname = "/etc/passwd"
+            tf.addfile(ti)
+        data = buf.getvalue(); name = f"athena-{self.TAG}.tar.gz"; base = f"{agent.RELEASE_DOWNLOADS}{self.TAG}/"
+        self.files[base + name] = data
+        self.files[base + name + ".sha256"] = f"{hashlib.sha256(data).hexdigest()}  {name}\n".encode()
+        with self.assertRaisesRegex(agent.UpgradeError, "unexpected"):
+            agent.apply_athena_update(self.lf())
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_apply_refuses_when_the_package_is_not_the_release_it_claims(self):
+        agent.ensure_dirs()
+        self.set_tarball(version="0.5.9")
+        with self.assertRaisesRegex(agent.UpgradeError, "not the release"):
+            agent.apply_athena_update(self.lf())
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_apply_refuses_when_already_current_or_a_downgrade(self):
+        agent.ensure_dirs()
+        for tag in ("v0.5.1", "v0.4.0"):
+            self.release.update(tag_name=tag, assets=[{"name": f"athena-{tag}.tar.gz"}, {"name": f"athena-{tag}.tar.gz.sha256"}])
+            self.set_tarball(version=tag[1:], tag=tag)
+            with self.assertRaisesRegex(agent.UpgradeError, "already up to date"):
+                agent.apply_athena_update(self.lf())
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_apply_needs_free_space(self):
+        agent.ensure_dirs()
+        agent.MIN_FREE_BYTES = 10 ** 18
+        with self.assertRaisesRegex(agent.UpgradeError, "disk space"):
+            agent.apply_athena_update(self.lf())
+
+    def test_a_failing_upgrade_script_fails_the_job_and_cleans_up(self):
+        agent.ensure_dirs()
+        self.set_tarball(script="#!/bin/bash\necho boom\nexit 3\n")
+        with self.assertRaisesRegex(agent.UpgradeError, "exit code 3"):
+            agent.apply_athena_update(self.lf())
+        self.assertFalse(os.path.exists(agent.UPGRADE_DIR))
+
+    def test_the_script_is_told_where_athena_lives(self):
+        agent.ensure_dirs()
+        self.set_tarball(script=f"#!/bin/bash\necho \"$ATHENA_DIR $ATHENA_UPGRADE_FROM\" > {self.marker}\n")
+        agent.apply_athena_update(self.lf())
+        self.assertEqual(open(self.marker).read().split(), [agent.ATHENA_DIR, "0.5.1"])
+
+    def test_as_a_job_a_problem_is_reported_not_raised(self):
+        real = importlib.machinery.SourceFileLoader("agent_real2", AGENT_PATH)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_real2", real))
+        real.exec_module(mod)
+        agent.ACTIONS = {"check-athena-update": mod.ACTIONS["check-athena-update"]}
+        self.release["draft"] = True
+        write_req(action="check-athena-update")
+        agent.run_queue()
+        s = self.status()
+        self.assertEqual(s["state"], "failed"); self.assertIn("no published release", s["message"])
+
+    def test_as_a_job_success_message(self):
+        real = importlib.machinery.SourceFileLoader("agent_real3", AGENT_PATH)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_real3", real))
+        real.exec_module(mod)
+        agent.ACTIONS = {"check-athena-update": mod.ACTIONS["check-athena-update"]}
+        write_req(action="check-athena-update")
+        agent.run_queue()
+        s = self.status()
+        self.assertEqual(s["state"], "succeeded"); self.assertIn("0.6.0", s["message"])
 
 class Sizes(Base):
     class _R:
