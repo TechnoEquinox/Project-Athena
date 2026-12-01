@@ -14,6 +14,11 @@ export async function getUpdates() {
   return data.updates
 }
 
+export async function getAthenaUpdate() {
+  const data = await api.get(`${BASE}/athena-update`)
+  return data.athena_update
+}
+
 export async function getBackups() {
   const data = await api.get(`${BASE}/backups`)
   return data.backups

@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrf } from './api'
-import { getBackups, getHealth, getHistory, getJob, getUpdates, listJobs, requestJob } from './serverApi'
+import { getAthenaUpdate, getBackups, getHealth, getHistory, getJob, getUpdates, listJobs, requestJob } from './serverApi'
 
 function reply(status, body) {
   return Promise.resolve({
@@ -34,6 +34,14 @@ describe('server API', () => {
     fetchMock.mockReturnValue(reply(200, { points: [] }))
     await getHistory(6)
     expect(url()).toBe('/api/admin/server/history?hours=6')
+  })
+
+  it('reads the Athena update status and unwraps it', async () => {
+    fetchMock.mockReturnValue(reply(200, { athena_update: { latest: '0.6.0' } }))
+    expect(await getAthenaUpdate()).toEqual({ latest: '0.6.0' })
+    expect(url()).toBe('/api/admin/server/athena-update')
+    fetchMock.mockReturnValue(reply(200, { athena_update: null }))
+    expect(await getAthenaUpdate()).toBeNull()
   })
 
   it('reads the waiting updates and unwraps them', async () => {

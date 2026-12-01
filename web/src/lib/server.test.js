@@ -7,7 +7,7 @@ import {
   HISTORY_RANGES, JOB_ACTIONS, actionLabel, agentStatus, ageText, backupFileWhen, backupRows, backupSummary,
   buildCheck, containerRows, diskChart, diskEmpty, diskOptions, formatBytes, formatPercent, formatUptime, historyEmpty,
   isFinished, isoAgeText, jobOutcome, jobState, needsReauth, packageRows, serverErrorMessage, thin,
-  updatesSummary, usageChart, usageOptions, usageSeverity,
+  athenaUpdateSummary, updatesSummary, usageChart, usageOptions, usageSeverity,
 } from './server'
 
 describe('formatBytes', () => {
@@ -179,8 +179,8 @@ describe('serverErrorMessage', () => {
 })
 describe('which actions ask for the password again', () => {
   it('asks for the risky ones only', () => {
-    for (const a of ['apply-updates', 'restart-services', 'reboot']) expect(needsReauth(a)).toBe(true)
-    for (const a of ['backup', 'check-updates', 'docker-cleanup']) expect(needsReauth(a)).toBe(false)
+    for (const a of ['apply-updates', 'apply-athena-update', 'restart-services', 'reboot']) expect(needsReauth(a)).toBe(true)
+    for (const a of ['backup', 'check-updates', 'check-athena-update', 'docker-cleanup']) expect(needsReauth(a)).toBe(false)
     expect(needsReauth('format-disk')).toBe(false)
   })
   it('has a plain label for every action', () => {
@@ -294,5 +294,29 @@ describe('updates', () => {
     expect(rows.shown).toHaveLength(8)
     expect(rows.hidden).toBe(3)
     expect(packageRows(null)).toEqual({ shown: [], hidden: 0 })
+  })
+})
+
+describe('athenaUpdateSummary', () => {
+  const now = 1_000_000_000
+  const checked = now / 1000 - 60
+  it('says not checked yet', () => {
+    expect(athenaUpdateSummary(null)).toMatchObject({ available: false, severity: 'secondary' })
+  })
+  it('offers a newer release with its notes', () => {
+    const s = athenaUpdateSummary({ available: true, latest: '0.6.0', installed: '0.5.1', checked_at: checked, notes: 'Fixes.' }, '0.5.1', now)
+    expect(s).toMatchObject({ available: true, severity: 'warn', notes: 'Fixes.' })
+    expect(s.text).toContain('0.6.0')
+  })
+  it('says up to date when nothing newer exists', () => {
+    const s = athenaUpdateSummary({ available: false, latest: '0.5.1', installed: '0.5.1', checked_at: checked }, '0.5.1', now)
+    expect(s).toMatchObject({ available: false, severity: 'success' })
+  })
+  it('stops offering the update once that version is running', () => {
+    const s = athenaUpdateSummary({ available: true, latest: '0.6.0', installed: '0.5.1', checked_at: checked, notes: 'x' }, '0.6.0', now)
+    expect(s).toMatchObject({ available: false, severity: 'success', notes: '' })
+  })
+  it('never passes on notes that are not text', () => {
+    expect(athenaUpdateSummary({ available: true, latest: '0.6.0', checked_at: checked, notes: { a: 1 } }, '0.5.1', now).notes).toBe('')
   })
 })

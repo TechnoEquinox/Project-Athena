@@ -6,10 +6,12 @@ import { computed } from 'vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Tag from 'primevue/tag'
-import { packageRows, updatesSummary } from '../lib/server'
+import { athenaUpdateSummary, packageRows, updatesSummary } from '../lib/server'
 
 const props = defineProps({
   updates: { type: Object, default: null },
+  athenaUpdate: { type: Object, default: null },
+  athenaVersion: { type: String, default: '' },
   rebootRequired: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
 })
@@ -17,12 +19,32 @@ defineEmits(['run'])
 
 const summary = computed(() => updatesSummary(props.updates))
 const packages = computed(() => packageRows(props.updates))
+const athena = computed(() => athenaUpdateSummary(props.athenaUpdate, props.athenaVersion))
 </script>
 
 <template>
   <Card>
-    <template #title>Ubuntu updates</template>
+    <template #title>Updates</template>
     <template #content>
+      <h4>Athena</h4>
+      <p>
+        <Tag :severity="athena.severity" :value="athena.severity === 'success' ? 'OK' : athena.severity === 'warn' ? 'Update' : 'Unknown'" />
+        {{ athena.text }}
+      </p>
+      <!-- Release notes come from the internet, so they are shown as plain text only. -->
+      <pre v-if="athena.available && athena.notes" class="joblog">{{ athena.notes }}</pre>
+      <div class="sectop btnrow">
+        <Button label="Check for an Athena update" severity="secondary" icon="pi pi-refresh" :disabled="busy"
+                @click="$emit('run', 'check-athena-update')" />
+        <Button label="Install Athena update" icon="pi pi-download" :disabled="busy || !athena.available"
+                @click="$emit('run', 'apply-athena-update')" />
+      </div>
+      <p class="muted">
+        Checking contacts GitHub, the website that hosts Athena. Installing takes a backup first, then rebuilds
+        Athena, which takes several minutes. Athena will be unavailable for a short time while it restarts.
+      </p>
+
+      <h4 class="sectop">Ubuntu</h4>
       <p>
         <Tag :severity="summary.severity" :value="summary.severity === 'success' ? 'OK' : summary.severity === 'warn' ? 'Updates' : 'Unknown'" />
         {{ summary.text }}
@@ -33,9 +55,9 @@ const packages = computed(() => packageRows(props.updates))
         <li v-if="packages.hidden" class="muted">…and {{ packages.hidden }} more</li>
       </ul>
       <div class="sectop btnrow">
-        <Button label="Check for updates" severity="secondary" icon="pi pi-refresh" :disabled="busy"
+        <Button label="Check for Ubuntu updates" severity="secondary" icon="pi pi-refresh" :disabled="busy"
                 @click="$emit('run', 'check-updates')" />
-        <Button label="Install updates" icon="pi pi-download" :disabled="busy || !summary.count"
+        <Button label="Install Ubuntu updates" icon="pi pi-download" :disabled="busy || !summary.count"
                 @click="$emit('run', 'apply-updates')" />
       </div>
       <p class="muted">

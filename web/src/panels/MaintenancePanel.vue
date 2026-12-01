@@ -3,6 +3,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Chart from 'primevue/chart'
 import Column from 'primevue/column'
@@ -22,7 +23,7 @@ import {
   formatPercent, formatUptime, historyEmpty, jobState, needsReauth, serverErrorMessage, usageChart, usageOptions,
   usageSeverity,
 } from '../lib/server'
-import { getBackups, getHealth, getHistory, getUpdates, listJobs } from '../serverApi'
+import { getAthenaUpdate, getBackups, getHealth, getHistory, getUpdates, listJobs } from '../serverApi'
 import { useAuth } from '../stores/auth'
 
 const REFRESH_MS = 15000
@@ -31,6 +32,7 @@ const auth = useAuth()
 const response = ref(null)
 const backups = ref(null)
 const updates = ref(null)
+const athenaUpdate = ref(null)
 const jobs = ref([])
 const serverBusy = ref(false)
 const points = ref([])
@@ -45,14 +47,15 @@ async function load() {
   try {
     // The extra pieces are nice to have: if one is missing, the rest still show.
     const soft = (promise) => promise.catch(() => undefined)
-    const [h, hist, b, u, j] = await Promise.all([
-      getHealth(), getHistory(hours.value), soft(getBackups()), soft(getUpdates()), soft(listJobs()),
+    const [h, hist, b, u, j, au] = await Promise.all([
+      getHealth(), getHistory(hours.value), soft(getBackups()), soft(getUpdates()), soft(listJobs()), soft(getAthenaUpdate()),
     ])
     if (mine !== sequence) return
     response.value = h
     points.value = hist.points
     if (b !== undefined) backups.value = b
     if (u !== undefined) updates.value = u
+    if (au !== undefined) athenaUpdate.value = au
     if (j !== undefined) {
       jobs.value = j.jobs
       serverBusy.value = j.busy
@@ -67,7 +70,14 @@ async function load() {
 
 // ---------- running jobs ----------
 
-const runner = useJobRunner({ onFinished: () => load() })
+const reloadNeeded = ref(false)
+const runner = useJobRunner({
+  onFinished: (finished) => {
+    // A new version changes the web pages too, so the page open in the browser is out of date.
+    if (finished.action === 'apply-athena-update' && finished.state === 'succeeded') reloadNeeded.value = true
+    load()
+  },
+})
 const jobCard = ref(null)
 
 // The job box is at the top of the page. When a job starts, bring it into view.
@@ -83,6 +93,7 @@ const ask = ref({ open: false, action: '', busy: false, error: '' })
 const REAUTH_TEXT = {
   'apply-updates': 'Installing updates changes the server. Enter your password and code to continue.',
   'restart-services': 'Athena will be unavailable for about 30 seconds. Enter your password and code to continue.',
+  'apply-athena-update': 'Athena makes a backup first, then installs the new version. It Athena web services will be unavailable for a few minutes.',
   reboot: 'The whole server will restart and Athena will be unavailable for a minute or two. Enter your password and code to continue.',
 }
 
@@ -112,6 +123,10 @@ async function confirmAsk(check) {
   } finally {
     ask.value.busy = false
   }
+}
+
+function reloadPage() {
+  window.location.reload()
 }
 
 function tick() {
@@ -168,6 +183,11 @@ const diskOpts = diskOptions()
   <ReauthDialog v-model:visible="ask.open" :title="actionLabel(ask.action)" :message="REAUTH_TEXT[ask.action] ?? ''"
                 :confirm-label="actionLabel(ask.action)" :needs-code="!!auth.user?.two_factor_enabled"
                 :busy="ask.busy" :error="ask.error" @confirm="confirmAsk" />
+  
+  <Message v-if="reloadNeeded" severity="success" :closable="false" class="mb">
+    Athena was updated. Reload this page to allow the changes to take effect.
+    <Button label="Reload now" size="small" class="ml" @click="reloadPage" />
+  </Message>
 
   <Message v-if="agent.severity !== 'success'" :severity="agent.severity === 'danger' ? 'error' : 'warn'"
            :closable="false" class="mb">
@@ -217,7 +237,8 @@ const diskOpts = diskOptions()
       </ChartCard>
 
       <BackupsCard :backups="backups" :busy="busy" @run="run" />
-      <UpdatesCard :updates="updates" :reboot-required="!!health.reboot_required" :busy="busy" @run="run" />
+      <UpdatesCard :updates="updates" :athena-update="athenaUpdate" :athena-version="health.athena_version || ''"
+                   :reboot-required="!!health.reboot_required" :busy="busy" @run="run" />
       <PowerCard :busy="busy" @run="run" />
 
       <Card>

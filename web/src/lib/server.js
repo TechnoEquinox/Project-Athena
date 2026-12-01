@@ -192,11 +192,13 @@ export function serverErrorMessage(err) {
 
 // ---------- jobs ----------
 
-// Which actions exist, and which ones make the admin type their password again first.
+// Which actions exist, and which ones make the admin re-auth
 export const JOB_ACTIONS = {
   backup: { label: 'Back up now', reauth: false },
   'check-updates': { label: 'Check for updates', reauth: false },
   'apply-updates': { label: 'Install Ubuntu updates', reauth: true },
+  'check-athena-update': { label: 'Check for an Athena update', reauth: false },
+  'apply-athena-update': { label: 'Install the Athena update', reauth: true },
   'restart-services': { label: 'Restart Athena', reauth: true },
   'docker-cleanup': { label: 'Clean up unused Docker files', reauth: false },
   reboot: { label: 'Restart the server', reauth: true },
@@ -320,4 +322,32 @@ export function updatesSummary(updates, nowMs = Date.now()) {
 export function packageRows(updates, limit = 8) {
   const all = updates?.packages ?? []
   return { shown: all.slice(0, limit), hidden: Math.max(0, (updates?.count ?? all.length) - limit) }
+}
+
+// ------ Athena Updates ------
+
+/** One plain sentence about the newest Athena release. `installed` is the running version. */
+export function athenaUpdateSummary(update, installed = '', nowMs = Date.now()) {
+  if (!update) {
+    return { text: 'Not checked yet.', severity: 'secondary', available: false, notes: '' }
+  }
+  const checked = ageText(update.checked_at, nowMs)
+  // A finished upgrade makes an older check out of date: trust the version that is running now.
+  if (installed && update.latest && installed === update.latest) {
+    return { text: `Athena ${installed} is up to date (checked ${checked}).`, severity: 'success', available: false, notes: '' }
+  }
+  if (update.available && update.latest) {
+    return {
+      text: `Athena ${update.latest} is available. You have ${installed || update.installed || 'an older version'} (checked ${checked}).`,
+      severity: 'warn',
+      available: true,
+      notes: typeof update.notes === 'string' ? update.notes : '',
+    }
+  }
+  return {
+    text: `Athena ${installed || update.installed || ''} is up to date (checked ${checked}).`.replace('  ', ' '),
+    severity: 'success',
+    available: false,
+    notes: '',
+  }
 }
