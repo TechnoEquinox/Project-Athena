@@ -2,7 +2,7 @@
   "name": "athena-web",
   "private": true,
   "license": "AGPL-3.0-or-later",
-  "version": "0.5.1",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -22,6 +22,7 @@
     "pinia": "^4.1.0",
     "primevue": "4.5.5",
     "qrcode": "^1.5.4",
+    "quill": "2.0.2",
     "vue": "^3.5.45",
     "vue-router": "^5.4.0"
   },

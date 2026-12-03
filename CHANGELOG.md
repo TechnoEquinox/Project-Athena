@@ -37,3 +37,11 @@
 ## v0.6.0
 - Admins can now check for and install new Athena versions from the Maintenance tab
 - Added a GitHub Action that attaches the install files and a checksum to each release
+
+## v0.7.0
+- Athena can now email clients about their appointments: a confirmation when an appointment is booked, a reminder 24 hours before, a follow-up 24 hours after a navigator marks it completed, and notices when it is rescheduled or cancelled
+- Added an "Email" tab to the Admin page where admins write the subject and message of each email, with bold, italic, underline, and links, and {placeholders} for the client, navigator, and appointment details
+- Admins can send a test email from the Email tab to preview how each email looks
+- Added a "mailer" service that sends the queued emails. Athena only sends email and never receives any
+- Mail server settings (SMTP, for example a Gmail account with an app password) are set in the server's .env file; see the README for details
+- Added mail server setup to the installer script

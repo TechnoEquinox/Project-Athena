@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # shellcheck shell=bash
 # shellcheck disable=SC2012,SC2016
 # Athena backup and restore engine. Installed to /usr/local/lib/athena/backup.sh.

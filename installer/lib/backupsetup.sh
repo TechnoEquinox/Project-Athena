@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # shellcheck shell=bash
 # Installer step: set up encrypted backups. Needs ui.sh. Run from the repository root.
 

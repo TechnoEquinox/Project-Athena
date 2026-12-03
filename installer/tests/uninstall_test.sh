@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # shellcheck disable=SC2015
 # Tests for uninstall.sh using a pretend filesystem and fake docker/ufw/systemctl commands.
 #   bash installer/tests/uninstall_test.sh

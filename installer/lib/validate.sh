@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # shellcheck shell=bash
 # Pure functions: easy to test, no side effects.
 
@@ -40,3 +43,19 @@ valid_timezone() {
 # Fiscal year default for a month: Connecticut libraries commonly use July.
 # Extract the client address from an SSH_CLIENT-style string ("1.2.3.4 5555 22").
 ssh_client_ip() { printf '%s' "${1:-}" | awk '{print $1}'; }
+
+# A port number from 1 to 65535.
+valid_port() { [[ "${1:-}" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]; }
+
+valid_smtp_security() { case "${1:-}" in starttls|ssl|none) return 0 ;; *) return 1 ;; esac; }
+
+# A plain email address such as name@example.org.
+valid_email_address() { [[ "${1:-}" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; }
+
+# A value that can be saved in .env as it is: no spaces, quotes, backslashes or # signs.
+env_safe_value() { [[ "${1:-}" =~ ^[^[:space:]\"\'\\#]+$ ]]; }
+
+# Gmail's mail servers (Google Workspace uses them too).
+is_gmail_host() {
+  case "${1:-}" in smtp.gmail.com|*.gmail.com|smtp.googlemail.com|*.googlemail.com) return 0 ;; *) return 1 ;; esac
+}

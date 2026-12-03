@@ -133,6 +133,7 @@ export const AUDIT_ACTIONS = [
   'time_off_created', 'time_off_updated', 'time_off_deleted',
   'call_created', 'call_updated', 'call_deleted', 'call_restored',
   'location_created', 'location_renamed', 'location_deactivated', 'location_reactivated',
+  'email_settings_updated', 'email_template_updated', 'email_template_reset', 'email_test_sent', 'email_test_failed',
   'tech_created', 'tech_updated', 'tech_deactivated', 'tech_reactivated',
   'retention_purge', 'server_job_requested', 'server_action_failed',
 ]
@@ -173,6 +174,7 @@ const MESSAGES = {
   retention_expired: 'This record is past the retention period and can no longer be restored.',
   client_deleted: 'Restore the client first.',
   csrf_failed: 'Your session needs refreshing. Reload the page and try again.',
+  smtp_not_configured: 'This server has no mail server set up yet. See the README, then restart Athena.',
 }
 
 export function adminErrorMessage(err) {
@@ -186,6 +188,7 @@ export const ADMIN_TABS = [
   { key: 'techs', label: 'Techs', roles: ['admin'] },
   { key: 'availability', label: 'Navigator Availability', roles: ['admin'] },
   { key: 'locations', label: 'Locations', roles: ['admin'] },
+  { key: 'email', label: 'Email', roles: ['admin'] },
   { key: 'restore', label: 'Restore', roles: ['admin'] },
   { key: 'audit', label: 'Audit log', roles: ['admin', 'manager'] },
   { key: 'maintenance', label: 'Maintenance', roles: ['admin'] },

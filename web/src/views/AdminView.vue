@@ -10,6 +10,7 @@ import Tabs from 'primevue/tabs'
 import { adminTabsFor, resolveAdminTab } from '../lib/admin'
 import AvailabilityPanel from '../panels/AvailabilityPanel.vue'
 import AuditPanel from '../panels/AuditPanel.vue'
+import EmailPanel from '../panels/EmailPanel.vue'
 import LocationsPanel from '../panels/LocationsPanel.vue'
 import MaintenancePanel from '../panels/MaintenancePanel.vue'
 import RestorePanel from '../panels/RestorePanel.vue'
@@ -22,6 +23,7 @@ const PANELS = {
   techs: TechsPanel,
   availability: AvailabilityPanel,
   locations: LocationsPanel,
+  email: EmailPanel,
   restore: RestorePanel,
   audit: AuditPanel,
   maintenance: MaintenancePanel,

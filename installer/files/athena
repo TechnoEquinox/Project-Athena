@@ -8,7 +8,7 @@ cd "$DIR"
 help() { cat <<H
 Athena commands (run on the server):
   athena status              Is everything running?
-  athena logs [service]      Show recent logs (api, db, caddy)
+  athena logs [service]      Show recent logs (api, mailer, db, caddy)
   athena restart             Restart Athena (keeps all data)
   athena start | stop        Start or stop Athena
   athena create-admin        Create an administrator account
