@@ -109,8 +109,8 @@ def put_email_settings():
     for key in ("library_name", "library_phone", "library_location", "reply_to"):
         try:
             values[key] = _text(data, key)
-        except ValueError as exc:
-            return _invalid(key, str(exc))
+        except ValueError:
+            return _invalid(key, "Invalid value.")
     name, phone, location, reply_to = (values[k] for k in ("library_name", "library_phone", "library_location", "reply_to"))
     enabled = data.get("enabled", False)
     if not isinstance(enabled, bool):
