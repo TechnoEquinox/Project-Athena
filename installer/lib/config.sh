@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # shellcheck shell=bash
 # Builds the .env file. NEVER overwrites an existing one (that would lock the
 # database: its password would no longer match).

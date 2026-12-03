@@ -18,6 +18,8 @@ from .extensions import db
 ROLES = ("admin", "manager", "navigator")
 CALL_STATUSES = ("needs_call", "needs_email", "needs_attention", "no_action_required", "outgoing")
 BOOKING_STATUSES = ("scheduled", "completed", "no_show", "cancelled")
+EMAIL_KINDS = ("confirmation", "reminder", "followup", "rescheduled", "cancelled")
+EMAIL_QUEUE_STATUSES = ("pending", "sent", "failed", "skipped", "cancelled")
 
 class SoftDeleteMixin:
     """Rows are hidden, not removed. Always query through Model.active()"""
@@ -296,3 +298,57 @@ class TimeOffTech(db.Model):
 
     time_off_id: Mapped[int] = mapped_column(ForeignKey("time_off.time_off_id", ondelete="CASCADE"), primary_key=True)
     tech_id: Mapped[int] = mapped_column(ForeignKey("tech.tech_id", ondelete="CASCADE"), primary_key=True)
+
+class EmailSettings(db.Model):
+    """The library-wide email settings. Always one row, with settings_id = 1."""
+    __tablename__ = "email_settings"
+    __table_args__ = (CheckConstraint("settings_id = 1", name="single_row"),)
+
+    settings_id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, server_default=text("1"))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    library_name: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    library_phone: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    library_location: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    reply_to: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EmailTemplate(db.Model):
+    """A customized email. A kind with no row here uses the built-in wording (email_content.DEFAULTS)."""
+    __tablename__ = "email_template"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('confirmation', 'reminder', 'followup', 'rescheduled', 'cancelled')", name="kind_valid"
+        ),
+    )
+
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    subject: Mapped[str] = mapped_column(Text)
+    body_html: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EmailQueue(db.Model):
+    """One email to send (or already sent) about a booking. The mailer service works through the pending rows."""
+    __tablename__ = "email_queue"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('confirmation', 'reminder', 'followup', 'rescheduled', 'cancelled')", name="kind_valid"
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'sent', 'failed', 'skipped', 'cancelled')", name="status_valid"
+        ),
+        Index("ix_email_queue_status_send_at", "status", "send_at"),
+    )
+
+    queue_id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("booking.booking_id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(Text)
+    send_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    old_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # rescheduled emails: the time it moved from
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

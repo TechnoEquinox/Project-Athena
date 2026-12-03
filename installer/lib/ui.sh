@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # shellcheck shell=bash
 # Plain-language output helpers. No secrets are ever printed through these.
 
@@ -26,6 +29,15 @@ ask() {
     read -r -p "$prompt: " reply </dev/tty || reply=""
   fi
   printf '%s' "${reply:-$default}"
+}
+
+# ask_secret "Question" -> prints the answer without showing what is typed. Unattended mode returns nothing.
+ask_secret() {
+  local prompt="$1" reply
+  if [ "${ATHENA_YES:-0}" = "1" ]; then return 0; fi
+  read -r -s -p "$prompt: " reply </dev/tty || reply=""
+  printf '\n' >&2
+  printf '%s' "$reply"
 }
 
 # confirm "Question" "y|n" -> returns 0 for yes

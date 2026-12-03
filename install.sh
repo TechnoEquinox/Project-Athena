@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # Project Athena installer.  Run on a fresh Ubuntu Server:   sudo ./install.sh
 # Safe to run again: it never replaces an existing .env (your database password and
 # encryption key), and it skips steps that are already done.
@@ -12,6 +15,7 @@ export LOG_FILE="${LOG_FILE:-/var/log/athena-install.log}"
 . "$SRC_DIR/installer/lib/ui.sh"
 . "$SRC_DIR/installer/lib/validate.sh"
 . "$SRC_DIR/installer/lib/config.sh"
+. "$SRC_DIR/installer/lib/emailsetup.sh"
 . "$SRC_DIR/installer/lib/system.sh"
 . "$SRC_DIR/installer/lib/firewall.sh"
 . "$SRC_DIR/installer/lib/backupsetup.sh"
@@ -27,7 +31,7 @@ cat <<BANNER
   ------------------------------------------------------------
   This will set up Athena on this server. It will:
     1. install Docker (the tool that runs Athena),
-    2. ask you a few simple questions,
+    2. ask you a few simple questions (including optional email setup),
     3. build and start Athena,
     4. turn on a firewall limited to your library network,
     5. schedule nightly cleanup tasks and encrypted backups.
@@ -80,6 +84,9 @@ while :; do
   unset FISCAL_YEAR_START_MONTH
 done
 
+# Optional: the email account Athena sends appointment emails through (saved into .env in step 5).
+collect_email_settings "$INSTALL_DIR/.env"
+
 SSH_IP="$(ssh_client_ip "${SSH_CLIENT:-}")"
 [ -n "$SSH_IP" ] || SSH_IP="$(who -m 2>/dev/null | sed -n 's/.*(\([0-9.]*\)).*/\1/p')"
 ENABLE_FW=0
@@ -110,11 +117,15 @@ cd "$INSTALL_DIR"
 
 step "5 of 10: Creating secret settings"
 if [ -e .env ]; then
-  ok "Found an existing .env - keeping it exactly as it is."
+  ok "Found an existing .env - keeping your passwords and keys exactly as they are."
 else
   write_env .env.example .env "$ATHENA_HOST" "$TZ_CHOICE" "$FY_CHOICE"
   ok "Created .env with freshly generated passwords and encryption key."
   warn "IMPORTANT: .env holds the keys to your data. Copy it somewhere safe and OFFLINE (e.g. a locked drawer on a USB stick). Without the encryption key, saved 2FA secrets cannot be recovered."
+fi
+if [ "$EMAIL_CONFIGURE" = 1 ]; then
+  apply_email_settings .env
+  ok "Saved the email settings in .env."
 fi
 
 step "6 of 10: Building and starting Athena (slowest step)"
@@ -171,6 +182,16 @@ else
   warn "Could not export the certificate yet. Later run:  athena cert"
 fi
 
+if [ "$EMAIL_CONFIGURE" = 1 ]; then
+  EMAIL_NOTE="Email is set up. Sign in, open Admin > Email, fill in your library's details,
+      turn on 'Send emails to clients', and use 'Send test email' to try it."
+elif [ -n "$(env_get .env SMTP_HOST || true)" ]; then
+  EMAIL_NOTE="Email settings were left as they were. Admin > Email has the on/off switch."
+else
+  EMAIL_NOTE="Email is not set up. To set it up later, run  sudo ./install.sh  again
+      and answer Y to the email question."
+fi
+
 cat <<DONE
 
   ============================================================
@@ -188,7 +209,8 @@ cat <<DONE
       Its fingerprint (to confirm you have the right file):
           ${CERT_FP:-run 'athena cert' to see it}
    3. Backups run every night (2:45am), encrypted, into /var/backups/athena
-   4. Recommended: plug in a USB drive and run:   athena usb-setup
+   4. $EMAIL_NOTE
+   5. Recommended: plug in a USB drive and run:   athena usb-setup
    
    Athena's USB backup supports multiple USB drives. It is up to you to perform backup best practices.
    Consider keeping one copy on-site and one copy off-site.

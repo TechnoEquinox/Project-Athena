@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy import delete, exists, func, or_, select
 
-from . import audit
+from . import audit, email_queue
 from .auth import clock
 from .auth.middleware import roles_required
 from .clients import _get_client, _int_arg
@@ -448,6 +448,7 @@ def create_booking():
         return jsonify(error="slot_unavailable", message="That time is no longer available."), 409
     names = ["client_id", "starts_at", "tech_id"] + (["notes"] if booking.notes else [])
     _audit("booking_created", booking, names)
+    email_queue.on_booking_created(booking)
     db.session.commit()
     return jsonify(booking=_booking_json(booking, client, tech, contact=True)), 201
 
@@ -470,6 +471,7 @@ def update_booking(booking_id):
         return _invalid(exc.field, exc.message)
 
     changed = []
+    old_start, old_status = booking.starts_at, booking.status
     new_start = fields.get("starts_at")
     if new_start is not None and new_start != booking.starts_at:
         problem = _slot_error(booking.tech_id, new_start, exclude_id=booking.booking_id)
@@ -490,6 +492,10 @@ def update_booking(booking_id):
         return jsonify(error="slot_unavailable", message="That time is no longer available."), 409
     if changed:
         _audit("booking_updated", booking, changed)
+    if "status" in changed:
+        email_queue.on_status_changed(booking, old_status)
+    elif "starts_at" in changed and booking.status == "scheduled":
+        email_queue.on_rescheduled(booking, old_start)
     db.session.commit()
     tech = db.session.get(Tech, booking.tech_id)
     return jsonify(booking=_booking_json(booking, client, tech, contact=True))
@@ -505,6 +511,7 @@ def delete_booking(booking_id):
         return jsonify(error="forbidden"), 403
     booking.deleted_at = clock.now()
     _audit("booking_deleted", booking)
+    email_queue.on_booking_deleted(booking.booking_id)
     db.session.commit()
     return jsonify(status="ok")
 

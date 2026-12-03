@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # Project Athena uninstaller. Removes Athena, its database, and everything the installer added.
 #
 #   sudo ./uninstall.sh                 asks before doing anything

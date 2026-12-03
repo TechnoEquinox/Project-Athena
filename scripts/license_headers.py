@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 """Add, or check for, a two-line license header on the project's source files.
 
     python3 scripts/license_headers.py --holder "Connor Bailey"   # add missing headers

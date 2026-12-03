@@ -1,4 +1,4 @@
-# Project-Athena (v0.6.0)
+# Project-Athena (v0.7.0)
 
 Project Athena is the open source CRM tooling for Connecticut Public Libraries in their work to provide Digital Navigation to their community. This tool allows staff in a libraries technology department to track unique clients across multiple appointments at different locations, and provide statistics, KPIs, and other useful metrics used for staffing, securing grants for future funding, and more. 
 
@@ -16,6 +16,7 @@ Project Athena is the open source CRM tooling for Connecticut Public Libraries i
   - [2. Copy the certificate to staff computers](#2-copy-the-certificate-to-staff-computers)
   - [3. Sign in and set up two-step verification](#3-sign-in-and-set-up-two-step-verification)
   - [4. Set up your library](#4-set-up-your-library)
+- [Email](#email)
 - [Everyday commands](#everyday-commands)
 - [Backups](#backups)
   - [Your Backup Key](#your-backup-key)
@@ -80,7 +81,8 @@ The installer asks a few plain questions and explains each step as it goes:
 
 1. Address for Athena: what staff will type in their browser. The server's IP address is suggested; use that if you are unsure.
 2. Time zone and fiscal year start month (used in reports).
-3. Firewall: it limits access to your library network. It checks first that it will not cut off your current connection.
+3. Email (optional): whether to set up the email account Athena sends appointment emails through. Answer **Y** to enter the details now, or **n** to skip it and do it later (see [Email](#email)). The installer explains where to get each piece of information.
+4. Firewall: it limits access to your library network. It checks first that it will not cut off your current connection.
 
 It takes about 10 minutes. It is safe to run again if something stops it. It never replaces your existing secret settings.
 When it finishes, it prints your next steps. They are repeated below.
@@ -154,6 +156,58 @@ You can also block certain days from Digital Navigator's schedules. This can be 
 2. Scroll down to **Blocked days** and click the button **Blocked days**
 3. Here, you can fill in single/multiple days that you want blocked off on the schedule. This block can be applied to all navigators, or specific navigators. Make sure to enter a description that will be displayed on the Calendar
 
+## Email
+
+Athena can email clients about their appointments, using the email address saved on the client. It only **sends** email, it never receives any. Clients without an email address are skipped. Athena sends:
+
+- a **confirmation** when an appointment is booked
+- a **reminder** 24 hours before the appointment (not sent if it was booked less than 24 hours ahead)
+- a **follow-up** 24 hours after a navigator marks the appointment completed
+- a notice when an appointment is **rescheduled** or **cancelled**
+
+### 1. Give Athena an email account to send from
+
+Athena does not run its own mail server, because email sent straight from a library server is almost always rejected as spam. Instead it signs in to an email account and sends through it. The simplest choice is a Google (Gmail) account used only for Athena:
+
+1. Create a new Google account for this, for example `yourlibrary.digitalnav@gmail.com`. **Do not use a personal account**
+2. Turn on **2-Step Verification** for it (Google Account, Security)
+3. Open [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), name the app "Athena", and click Create. Google shows a 16 letter **app password**. Copy it now, because Google will not show it again. This is not the account's normal password
+
+The installer asks for these when you install Athena (answer **Y** to "Set up email now?"). It asks for the mail server (it suggests `smtp.gmail.com`), the Gmail address, and the app password, which is hidden as you type. Then it saves them for you. For Gmail it fills in the port, the security type and the "from" address by itself.
+
+**To set up or change email later,** go back to the folder you installed from and run the installer again:
+
+```bash
+cd ~/Project-Athena
+sudo ./install.sh
+```
+
+Answer **Y** at the email question. It asks the other installer questions again as well. Answer them as you did before: your existing passwords and keys are never replaced, only the email settings change. If email is already set up, the installer shows the current server and account and asks whether to change them. Press Enter at the password question to keep the saved password.
+
+Things to know about Gmail:
+
+- `SMTP_FROM` must be the Gmail address itself. Gmail always sends as the signed-in account
+- Gmail allows about 500 emails a day on a free account, far more than a Digital Navigation program needs
+- If the Google account's password is ever changed, Google cancels its app passwords. Create a new one and update `.env`
+- Client names and appointment times pass through Google's servers. Decide whether that fits your library's privacy policy
+- Nobody reads that Gmail inbox, so in the next step set a **Reply-to address** to a mailbox your staff do read, such as your department's shared mailbox
+
+Any other email provider that offers SMTP works the same way. When the installer asks, enter the server name, port, security type (`starttls` is usually port 587, `ssl` is usually port 465, and `none` is only for a mail server on your own trusted network), username, password and "from" address that your provider gives you.
+
+The installer saves the settings in `/opt/athena/.env`, a file only the server's administrator can read, and restarts Athena so they take effect. Passwords cannot contain spaces, quotes, backslashes, or `#` signs. If yours does, create a new one, or edit `.env` by hand (see the `SMTP_` lines at the bottom of it; a `$` sign must be written `$$`) and run `cd /opt/athena && sudo docker compose up -d`.
+
+### 2. Write your emails
+
+Sign in as an admin and open **Admin**, then **Email**:
+
+1. Fill in your library's name, phone number, where appointments happen, and a reply-to address, then turn on **Send emails to clients** and click **Save settings**
+2. Pick each email in turn and change the subject and message to say what you like. Use bold, italic, underline, and links, and click a **{placeholder}** to insert details such as the client's name or the appointment time
+3. Click **Save this email**. **Back to built-in wording** undoes your changes
+4. Type your own address under **Send a test** and click **Send test email** to see exactly what clients will receive and to check that the mail server works. Test emails use made-up appointment details
+
+You can switch off any single email with **Send this email**. Emails that cannot be delivered are tried a few more times and then listed as failed at the top of the Email tab.
+
+
 ## Everyday commands
 
 These commands can be run on the server. Each has its own unique function that helps to make managing the server easy:
@@ -161,7 +215,7 @@ These commands can be run on the server. Each has its own unique function that h
 | Command | What it does |
 |---|---|
 | `athena status` | Shows whether everything is running |
-| `athena logs` | Recent activity (add `db` or `caddy` for other parts) |
+| `athena logs` | Recent activity (add `db`, `caddy` or `mailer` for other parts) |
 | `athena restart` | Restarts Athena (data is kept) |
 | `athena create-user` | Adds a staff account |
 | `athena unlock-user NAME` | Unlocks someone who is locked out |

@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
 # shellcheck shell=bash
 # shellcheck disable=SC2016,SC2012,SC2010
 # USB backup drives. Installed to /usr/local/lib/athena/usb.sh. Needs backup.sh loaded first.
