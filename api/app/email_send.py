@@ -12,7 +12,10 @@ from email.utils import formataddr, formatdate, make_msgid
 from flask import current_app
 
 TIMEOUT_SECONDS = 20
-ADDRESS = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$")
+# The domain is dot-separated labels that cannot contain a dot themselves, so the pattern has
+# exactly one way to match and cannot backtrack badly on long input. \Z (not $) so that a
+# trailing newline is not accepted.
+ADDRESS = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;.]+(?:\.[^@\s<>,;.]+)+\Z")
 
 
 class EmailError(Exception):

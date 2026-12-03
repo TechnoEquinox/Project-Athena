@@ -89,6 +89,23 @@ def test_google_app_passwords_lose_their_spaces():
     assert clean_smtp_password("smtp.gmail.com", "abcd efgh ijkl mnop") == "abcdefghijklmnop"
     assert clean_smtp_password("mail.example.org", "keep my spaces") == "keep my spaces"
 
+def test_address_check_accepts_normal_addresses_and_rejects_junk():
+    from app.email_send import valid_address
+    for good in ("a@b.co", "first.last+tag@mail.example.org", "x@sub.domain.example.com"):
+        assert valid_address(good), good
+    for bad in (None, "", "a", "a@b", "a@b.", "a@.b", "a@b..c", "@b.c", "a@@b.c", "a b@c.d",
+                "a@b.c,d@e.f", "<a@b.c>", "a@b.c;", "a@b.c\n", "x" * 250 + "@b.co"):
+        assert not valid_address(bad), bad
+
+
+def test_address_check_stays_fast_on_hostile_input():
+    import time
+    from app.email_send import ADDRESS, valid_address
+    hostile = "!@" + "!." * 20000 + " "
+    start = time.perf_counter()
+    assert not ADDRESS.match(hostile)       # the pattern itself, with no length cap in front of it
+    assert not valid_address(hostile)
+    assert time.perf_counter() - start < 0.5
 
 # ---------- queueing ----------
 
