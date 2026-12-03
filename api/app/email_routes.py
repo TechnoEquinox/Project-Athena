@@ -235,7 +235,7 @@ def send_test():
     except EmailError as exc:
         audit.record("email_test_failed", actor=g.user, target_type="email_template", target_id=kind, detail={})
         db.session.commit()
-        return jsonify(error="send_failed", message=str(exc)), 502
+        return jsonify(error="send_failed", message="Failed to send test email."), 502
     audit.record("email_test_sent", actor=g.user, target_type="email_template", target_id=kind, detail={})
     db.session.commit()
     return jsonify(status="ok")
