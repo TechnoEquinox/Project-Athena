@@ -109,8 +109,8 @@ def put_email_settings():
     for key in ("library_name", "library_phone", "library_location", "reply_to"):
         try:
             values[key] = _text(data, key)
-        except ValueError as exc:
-            return _invalid(key, str(exc))
+        except ValueError:
+            return _invalid(key, "Invalid value.")
     name, phone, location, reply_to = (values[k] for k in ("library_name", "library_phone", "library_location", "reply_to"))
     enabled = data.get("enabled", False)
     if not isinstance(enabled, bool):
@@ -235,7 +235,7 @@ def send_test():
     except EmailError as exc:
         audit.record("email_test_failed", actor=g.user, target_type="email_template", target_id=kind, detail={})
         db.session.commit()
-        return jsonify(error="send_failed", message=str(exc)), 502
+        return jsonify(error="send_failed", message="Failed to send test email."), 502
     audit.record("email_test_sent", actor=g.user, target_type="email_template", target_id=kind, detail={})
     db.session.commit()
     return jsonify(status="ok")
