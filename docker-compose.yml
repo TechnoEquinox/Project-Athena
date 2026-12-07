@@ -74,7 +74,8 @@ services:
       ATHENA_HOST: ${ATHENA_HOST:?set ATHENA_HOST in .env}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data         # holds the CA's private key, so back it up
+      - /etc/athena/ca:/athena-ca:ro   # Athena's own certificate authority (installer/lib/ca.sh)
+      - caddy_data:/data         # Caddy's short-lived certificates, renewed automatically
       - caddy_config:/config
       - ./web/dist:/srv/athena:ro  # static files for the web frontend
   

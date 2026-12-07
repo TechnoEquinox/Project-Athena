@@ -17,6 +17,7 @@ work you do, get their approval first.
 
 - Run the tests. Back end: `sudo docker compose run --rm --build test`.
   Front end: `sudo docker compose run --rm web npm test`.
+- Every pull request runs the same checks automatically (API, web and installer tests, plus dependency and shell-script scans). All of them must pass before it can be merged into main.
 - New behavior comes with tests.
 - Never put real patron data, passwords, keys or addresses in an issue, a pull request or a test.
 - Report security problems privately, not in a public issue. [SECURITY.md](SECURITY.md) has instructions for properly reporting vulnerabilities.

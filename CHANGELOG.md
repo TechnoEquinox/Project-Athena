@@ -45,3 +45,13 @@
 - Added a "mailer" service that sends the queued emails. Athena only sends email and never receives any
 - Mail server settings (SMTP, for example a Gmail account with an app password) are set in the server's .env file; see the README for details
 - Added mail server setup to the installer script
+
+## v0.8.0
+- Security: Athena's installed files in /opt/athena now belong to root, and no other account on the server can change them
+- Security: The web app now runs as user ID 10001, which no account on the server uses, so only the web app can send jobs to the server agent
+- Security: Installing an Athena update, or re-running install.sh, now downloads the newest PostgreSQL, Caddy, Python, and Node images
+- Security: Athena now makes its own certificate authority, limited to the server's address, instead of using Caddy's. Staff computers must install the new certificate and remove the old "Caddy Local Authority"
+- Backups now include Athena's certificate authority from /etc/athena/ca. Backups from older versions restore everything except their old certificate authority
+- Added "Update Athena's containers" to the Updates card on the Maintenance page, so their security fixes can be installed between Athena releases
+- Every pull request now runs the full test suites and security scans in GitHub Actions, and must pass them before it can be merged
+- Sending a test email shows why it failed again, instead of a generic message (false positive report from CodeQL)

@@ -270,13 +270,29 @@ class Actions(unittest.TestCase):
         mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_real", real))
         real.exec_module(mod)
         self.assertEqual(set(mod.ACTIONS), {"backup", "check-updates", "apply-updates", "restart-services",
-                                            "docker-cleanup", "reboot", "check-athena-update", "apply-athena-update"})
+                                    "docker-cleanup", "update-containers", "reboot",
+                                    "check-athena-update", "apply-athena-update"})
         # the Athena update actions run no fixed commands of their own and take nothing from a request
         for name in ("check-athena-update", "apply-athena-update"):
             self.assertEqual(mod.ACTIONS[name]["steps"], [])
         # cleanup only removes unused leftovers: never "-a" (all unused images) or volumes
         flat = [part for step in mod.ACTIONS["docker-cleanup"]["steps"] for part in step]
         self.assertNotIn("-a", flat); self.assertNotIn("volume", flat); self.assertNotIn("system", flat)
+
+    
+    def test_container_update_backs_up_first_and_keeps_data(self):
+        spec = agent.ACTIONS["update-containers"]
+        self.assertEqual(spec["steps"][0], ["/usr/local/sbin/athena-backup"])
+        self.assertEqual(spec["cwd"], agent.ATHENA_DIR)
+        self.assertIn(["docker", "compose", "--profile", "tools", "pull", "db", "caddy", "web"], spec["steps"])
+        self.assertIn(["docker", "compose", "--profile", "tools", "build", "--pull", "api", "mailer", "migrate"],
+                      spec["steps"])
+        # images are fetched before anything restarts, and nothing removes the database or its volume
+        steps = [" ".join(step) for step in spec["steps"]]
+        self.assertLess(steps.index("docker compose --profile tools pull db caddy web"), steps.index("docker compose up -d"))
+        flat = [part for step in spec["steps"] for part in step]
+        for bad in ("down", "-v", "--volumes", "volume", "rm", "-a", "system"):
+            self.assertNotIn(bad, flat)
 
 class AthenaUpdate(Base):
     """Checking for and installing a new Athena release. (Checking against a fake GitHub repo)"""

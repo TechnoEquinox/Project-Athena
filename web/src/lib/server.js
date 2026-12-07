@@ -201,10 +201,18 @@ export const JOB_ACTIONS = {
   'apply-athena-update': { label: 'Install the Athena update', reauth: true },
   'restart-services': { label: 'Restart Athena', reauth: true },
   'docker-cleanup': { label: 'Clean up unused Docker files', reauth: false },
+  'update-containers': { label: "Update Athena's containers", reauth: true },
   reboot: { label: 'Restart the server', reauth: true },
 }
 
 export const needsReauth = (action) => JOB_ACTIONS[action]?.reauth === true
+
+/** When an action last finished successfully (unix seconds), from the job list (newest first). */
+export function lastSucceeded(jobs, action) {
+  const job = (jobs ?? []).find((j) => j?.action === action && j?.state === 'succeeded')
+  return job?.finished_at ?? job?.started_at ?? null
+}
+
 export const actionLabel = (action) => JOB_ACTIONS[action]?.label ?? String(action ?? '')
 
 const FINISHED = ['succeeded', 'failed', 'refused']

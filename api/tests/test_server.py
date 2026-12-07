@@ -195,7 +195,7 @@ def test_non_json_body(client, admin):
     assert resp.status_code == 400
 
 
-@pytest.mark.parametrize("action", ["apply-updates", "apply-athena-update", "restart-services", "reboot"])
+@pytest.mark.parametrize("action", ["apply-updates", "apply-athena-update", "restart-services", "update-containers", "reboot"])
 def test_dangerous_actions_need_the_password(app, client, admin, action):
     assert post_job(client, admin, action=action).status_code == 400
     assert requests_waiting(admin.dir) == []

@@ -1,0 +1,123 @@
+# Runs every test suite and security check on each pull request and on main.
+# Branch protection on main requires these checks to pass before a pull request can be merged.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: athena_owner
+          POSTGRES_PASSWORD: ci-only-password   # a throwaway database that exists only during this job
+          POSTGRES_DB: athena_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U athena_owner -d athena_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPASSWORD: ci-only-password
+      DATABASE_URL: postgresql+psycopg://athena_app:ci-only-password@localhost:5432/athena_test
+      TEST_DATABASE_URL: postgresql+psycopg://athena_owner:ci-only-password@localhost:5432/athena_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"          # the same as api/Dockerfile
+          cache: pip
+          cache-dependency-path: api/requirements*.txt
+      - name: Create the app's limited database account
+        run: APP_DB_PASSWORD=ci-only-password POSTGRES_USER=athena_owner POSTGRES_DB=athena_test bash db/init/01-app-role.sh
+      - name: Install
+        working-directory: api
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run the tests
+        working-directory: api
+        run: |
+          TOTP_ENCRYPTION_KEY="$(python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+          export TOTP_ENCRYPTION_KEY
+          python -m pytest -q -p no:cacheprovider
+
+  web:
+    name: Web tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"              # the same as the web service in docker-compose.yml
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  installer:
+    name: Installer tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash installer/tests/run.sh
+      - run: bash installer/tests/upgrade_test.sh
+      - run: bash installer/tests/ca_test.sh
+      - run: sudo bash installer/tests/uninstall_test.sh </dev/null   # uninstall.sh insists on root; the test uses a pretend filesystem
+      - run: python3 installer/tests/agent_test.py
+
+  scans:
+    name: Security scans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Known vulnerabilities in Python packages
+        run: pip install pip-audit && pip-audit -r api/requirements.txt -r api/requirements-dev.txt
+      - name: Known vulnerabilities in web packages
+        working-directory: web
+        run: npm audit --audit-level=high
+      - name: Shell script problems
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x -S warning installer/files/athena installer/files/athena-backup
+
+  dependency-review:
+    name: New dependencies
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high

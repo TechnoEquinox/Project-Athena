@@ -26,7 +26,7 @@ import urllib.error
 AGENT_DIR = os.environ.get("ATHENA_AGENT_DIR", "/var/lib/athena/agent")
 ATHENA_DIR = os.environ.get("ATHENA_DIR", "/opt/athena")
 PROC = os.environ.get("ATHENA_PROC", "/proc")
-REQUEST_UID = int(os.environ.get("ATHENA_REQUEST_UID", "1000"))  # the web app's user ID
+REQUEST_UID = int(os.environ.get("ATHENA_REQUEST_UID", "10001"))  # the web app's user ID (api/Dockerfile)
 BACKUP_DIR = os.environ.get("ATHENA_BACKUP_DIR", "/var/backups/athena")
 STATE_DIR = os.environ.get("ATHENA_STATE_DIR", "/var/lib/athena")
 CONF_DIR = os.environ.get("ATHENA_CONF_DIR", "/etc/athena")
@@ -90,6 +90,18 @@ ACTIONS = {
     "docker-cleanup": {
         "label": "Clean up unused Docker files",
         "steps": _steps(["docker", "image", "prune", "-f"], ["docker", "builder", "prune", "-f"]),
+    },
+    "update-containers": {
+        "label": "Update Athena's containers",
+        "steps": _steps(
+            ["/usr/local/sbin/athena-backup"],
+            ["docker", "compose", "--profile", "tools", "pull", "db", "caddy", "web"],
+            ["docker", "compose", "--profile", "tools", "build", "--pull", "api", "mailer", "migrate"],
+            ["docker", "compose", "up", "-d"],
+            ["docker", "image", "prune", "-f"],
+        ),
+        "cwd": ATHENA_DIR,
+        "env": {"ATHENA_DIR": ATHENA_DIR},
     },
     "check-athena-update": {
         "label": "Check for an Athena update",

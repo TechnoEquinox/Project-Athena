@@ -1,4 +1,4 @@
-# Project-Athena (v0.7.0)
+# Project-Athena (v0.8.0)
 
 Project Athena is the open source CRM tooling for Connecticut Public Libraries in their work to provide Digital Navigation to their community. This tool allows staff in a libraries technology department to track unique clients across multiple appointments at different locations, and provide statistics, KPIs, and other useful metrics used for staffing, securing grants for future funding, and more. 
 
@@ -6,6 +6,8 @@ Project Athena is the open source CRM tooling for Connecticut Public Libraries i
 - No tracking, registration, or phoning home to third party companies or services
 - Sign-in uses passwords plus two-step verification through your preferred TOTP authentication app
 - Free for any library to use, change, and share (AGPL-3.0, see License)
+
+Project Athena is currently in a **development preview**. A full v1.0 release is planned for **January 2027**.
 
 ### Table of Contents
 - [Screenshots](#screenshots)
@@ -18,6 +20,7 @@ Project Athena is the open source CRM tooling for Connecticut Public Libraries i
   - [4. Set up your library](#4-set-up-your-library)
 - [Email](#email)
 - [Everyday commands](#everyday-commands)
+- [Keeping Athena up to date](#keeping-athena-up-to-date)
 - [Backups](#backups)
   - [Your Backup Key](#your-backup-key)
   - [Backing up to a USB drive](#backing-up-to-a-USB-drive)
@@ -99,6 +102,8 @@ You will be asked for a password (12+ characters are required). Anything you typ
 ### 2. Copy the certificate to staff computers
 
 Athena uses HTTPS with its **own private certificate**, so staff browsers show a warning until they trust it. The installer saves the certificate in your home folder on the server as **`athena-root-ca.crt`**. You can always re-create the certificate and see its fingerprint by running `athena cert`.
+
+The certificate is named **Athena CA for** followed by your server's address. It is limited to that one address: even if someone copied it from the server, staff computers would refuse it for any other website. If the server's address ever changes, run `sudo ./install.sh` again, and install the new certificate on staff computers.
 
 **To get the file off the server**, run this on the staff PC you wish to install the certificate on:
 
@@ -232,6 +237,18 @@ These commands can be run on the server. Each has its own unique function that h
 Old deleted records are permanently removed after 30 days, and expired sessions are cleaned up, automatically each night.
 
 Athena is designed so most of these commands are abstracted through the web interface (accessible only by admin users), so you don't have to constantly drop to the command-line to access these functions.
+
+## Keeping Athena up to date
+
+All three kinds of updates are on **Admin > Maintenance > Updates**:
+
+| What | How often | Button |
+|---|---|---|
+| Athena itself | When a new version is released | **Install Athena update** |
+| Ubuntu, the server's operating system | Weekly | **Install Ubuntu updates** |
+| Athena's containers: the PostgreSQL database, the Caddy web server, and Python | Monthly | **Update Athena's containers** |
+
+Installing an Athena update, or running `sudo ./install.sh` again on the server, also updates the containers.
 
 ## Backups
 
