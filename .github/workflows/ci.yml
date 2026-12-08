@@ -86,6 +86,7 @@ jobs:
       - run: bash installer/tests/run.sh
       - run: bash installer/tests/upgrade_test.sh
       - run: bash installer/tests/ca_test.sh
+      - run: bash installer/tests/compose_test.sh
       - run: sudo bash installer/tests/uninstall_test.sh </dev/null   # uninstall.sh insists on root; the test uses a pretend filesystem
       - run: python3 installer/tests/agent_test.py
 

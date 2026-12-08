@@ -40,7 +40,7 @@ def clean_smtp_password(host: str, password: str) -> str:
 
 class Config:
     SQLALCHEMY_DATABASE_URI = os.environ["DATABASE_URL"]
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "hide_parameters": True}
     AUTH_COOKIE_SECURE = os.environ.get("AUTH_COOKIE_SECURE", "true").lower() != "false"
     TOTP_ENCRYPTION_KEYS = _encryption_keys()
     TOTP_REQUIRED_ROLES = tuple(

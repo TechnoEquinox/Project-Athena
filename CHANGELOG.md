@@ -51,7 +51,10 @@
 - Security: The web app now runs as user ID 10001, which no account on the server uses, so only the web app can send jobs to the server agent
 - Security: Installing an Athena update, or re-running install.sh, now downloads the newest PostgreSQL, Caddy, Python, and Node images
 - Security: Athena now makes its own certificate authority, limited to the server's address, instead of using Caddy's. Staff computers must install the new certificate and remove the old "Caddy Local Authority"
+- Security: Limited the secrets exposed to the database container by removing unnecessary secrets from the scope of the database.
+- Security: Logged database errors no longer include patron details, and each container keeps at most 50 MB of logs
 - Backups now include Athena's certificate authority from /etc/athena/ca. Backups from older versions restore everything except their old certificate authority
 - Added "Update Athena's containers" to the Updates card on the Maintenance page, so their security fixes can be installed between Athena releases
 - Every pull request now runs the full test suites and security scans in GitHub Actions, and must pass them before it can be merged
 - Sending a test email shows why it failed again, instead of a generic message (false positive report from CodeQL)
+- Fixed an issue where the value of RETENTION_DAYS in the .env was not being used

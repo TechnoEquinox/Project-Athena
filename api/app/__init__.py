@@ -7,11 +7,13 @@ from typing import Any
 
 from .config import Config
 from .extensions import db, migrate
+from .log_privacy import hide_database_details
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 def create_app(config_object: type[Any] | str = Config):
     app = Flask(__name__)
     app.config.from_object(config_object)
+    hide_database_details(app.logger) # sanitize patron data from logged database errors
     hops = app.config.get("PROXY_HOPS", 0)
     if hops:
         # Trust exactly this many proxies' X-Forwarded-For and -Proto headers

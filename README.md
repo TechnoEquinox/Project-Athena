@@ -236,6 +236,8 @@ These commands can be run on the server. Each has its own unique function that h
 
 Old deleted records are permanently removed after 30 days, and expired sessions are cleaned up, automatically each night.
 
+To keep deleted records for a different number of days, change `RETENTION_DAYS` in `/opt/athena/.env` (`sudo nano /opt/athena/.env`), then run `athena start`. `athena restart` does not read changes to `.env`.
+
 Athena is designed so most of these commands are abstracted through the web interface (accessible only by admin users), so you don't have to constantly drop to the command-line to access these functions.
 
 ## Keeping Athena up to date
