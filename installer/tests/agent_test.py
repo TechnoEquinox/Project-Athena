@@ -10,8 +10,10 @@ import os
 import tarfile
 import sys
 import tempfile
+import signal
 import time
 import unittest
+from unittest import mock
 import warnings
 
 warnings.simplefilter("ignore", ResourceWarning)
@@ -92,6 +94,41 @@ class RequestChecks(Base):
         real = os.path.join(TMP, "real.json"); json.dump({}, open(real, "w"))
         link = os.path.join(agent.REQUESTS, ID + ".json"); os.symlink(real, link)
         self.assertEqual(agent.load_request(link)[1], "not a plain file")
+
+    def test_pipe_refused_without_waiting(self):
+        p = os.path.join(agent.REQUESTS, ID + ".json"); os.mkfifo(p)
+        self.assertEqual(agent.load_request(p)[1], "not a plain file")
+
+    # The race (audit finding L-7): the early lstat sees a plain file, then it is swapped before the open.
+    def swapped_after_check(self):
+        decoy = os.path.join(TMP, "decoy.json"); open(decoy, "w").write("{}")
+        return mock.patch.object(agent.os, "lstat", lambda path: os.stat(decoy))
+
+    def test_symlink_swapped_in_after_the_check_is_refused(self):
+        real = os.path.join(TMP, "real.json"); write_req(); os.rename(os.path.join(agent.REQUESTS, ID + ".json"), real)
+        link = os.path.join(agent.REQUESTS, ID + ".json"); os.symlink(real, link)
+        with self.swapped_after_check():
+            self.assertEqual(agent.load_request(link)[1], "not a plain file")
+
+    def test_pipe_swapped_in_after_the_check_is_refused_without_waiting(self):
+        p = os.path.join(agent.REQUESTS, ID + ".json"); os.mkfifo(p)
+        signal.signal(signal.SIGALRM, lambda *a: self.fail("the agent waited on a pipe"))
+        signal.alarm(5)
+        try:
+            with self.swapped_after_check():
+                self.assertEqual(agent.load_request(p)[1], "not a plain file")
+        finally:
+            signal.alarm(0)
+
+    def test_file_that_grows_after_the_size_check_is_refused(self):
+        p = write_req()
+        real_fstat = os.fstat
+        def fstat_then_grow(fd):
+            st = real_fstat(fd)
+            open(p, "a").write(" " * 5000)
+            return st
+        with mock.patch.object(agent.os, "fstat", fstat_then_grow):
+            self.assertEqual(agent.load_request(p)[1], "too large")
 
     def test_wrong_owner(self):
         agent.REQUEST_UID = os.getuid() + 1

@@ -9,9 +9,18 @@ from .config import Config
 from .extensions import db, migrate
 from .log_privacy import hide_database_details
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.routing import IntegerConverter
+
+from .validation import MAX_ID
+
+class IdConverter(IntegerConverter):
+    def __init__(self, map, *args, **kwargs):
+        kwargs.setdefault("max", MAX_ID)
+        super().__init__(map, *args, **kwargs)
 
 def create_app(config_object: type[Any] | str = Config):
     app = Flask(__name__)
+    app.url_map.converters["int"] = IdConverter
     app.config.from_object(config_object)
     hide_database_details(app.logger) # sanitize patron data from logged database errors
     hops = app.config.get("PROXY_HOPS", 0)

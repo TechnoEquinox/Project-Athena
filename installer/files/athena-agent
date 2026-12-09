@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import hashlib
 import subprocess
 import sys
@@ -152,24 +153,49 @@ def ensure_dirs():
         os.makedirs(d, mode=0o755, exist_ok=True)
         os.chmod(d, 0o755)
 
+def read_request_file(path):
+    """Return (bytes, problem). Opens the file once, then checks and reads that same open file,
+    so it can't be swapped for a link, a pipe or another file between the check and the read."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):   # never even open a pipe or a device
+            return None, "not a plain file"
+        # O_NOFOLLOW: refuse a symlink. O_NONBLOCK: a pipe swapped in now can't make the open wait.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None, "request vanished"
+    except OSError:
+        return None, "not a plain file"
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, "not a plain file"
+        if st.st_uid != REQUEST_UID:
+            return None, "wrong owner"
+        if st.st_size > MAX_REQUEST_BYTES:
+            return None, "too large"
+        data = b""
+        while len(data) <= MAX_REQUEST_BYTES:
+            chunk = os.read(fd, MAX_REQUEST_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+    except OSError:
+        return None, "could not be read"
+    finally:
+        os.close(fd)
+    if len(data) > MAX_REQUEST_BYTES:   # it grew after the size check
+        return None, "too large"
+    return data, None
 
 # --- reading requests safely ---
 def load_request(path):
     """Return (request, problem). A request is accepted only if every check passes."""
+    data, problem = read_request_file(path)
+    if problem:
+        return None, problem
     try:
-        st = os.lstat(path)
-    except OSError:
-        return None, "request vanished"
-    if not os.path.isfile(path) or os.path.islink(path):
-        return None, "not a plain file"
-    if st.st_uid != REQUEST_UID:
-        return None, "wrong owner"
-    if st.st_size > MAX_REQUEST_BYTES:
-        return None, "too large"
-    try:
-        with open(path) as f:
-            req = json.load(f)
-    except (OSError, ValueError):
+        req = json.loads(data)
+    except ValueError:
         return None, "not valid JSON"
     if not isinstance(req, dict):
         return None, "not an object"

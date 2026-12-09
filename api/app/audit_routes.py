@@ -7,6 +7,7 @@ from sqlalchemy import select
 from .auth.middleware import roles_required
 from .extensions import db
 from .models import AuditLog
+from .validation import MAX_ID
 
 bp = Blueprint("audit", __name__, url_prefix="/api/admin")
 
@@ -43,7 +44,7 @@ def list_audit():
         before_id = int(raw_before) if raw_before is not None else None
     except ValueError:
         return jsonify(error="bad_request"), 400
-    if not 1 <= limit <= MAX_LIMIT or (before_id is not None and before_id < 1):
+    if not 1 <= limit <= MAX_LIMIT or (before_id is not None and not 1 <= before_id <= MAX_ID):
         return jsonify(error="bad_request"), 400
 
     stmt = select(AuditLog).order_by(AuditLog.audit_id.desc()).limit(limit + 1)

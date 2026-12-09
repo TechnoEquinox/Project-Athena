@@ -4,6 +4,7 @@
 import re
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
+from .validation import MAX_YEAR, MIN_YEAR
 
 INTERVALS = ("month", "quarter", "year")
 MAX_RANGE_DAYS = 3660   # about ten years
@@ -21,9 +22,12 @@ def _ymd(text, field: str) -> date:
     if not isinstance(text, str) or not _YMD.fullmatch(text):
         raise BadParam(field)
     try:
-        return date.fromisoformat(text)
+        day = date.fromisoformat(text)
     except ValueError:
         raise BadParam(field) from None
+    if not MIN_YEAR <= day.year <= MAX_YEAR:   # next_period can't step past year 9999
+        raise BadParam(field)
+    return day
 
 
 def parse_range(args) -> tuple[date, date]:
