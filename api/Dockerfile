@@ -8,8 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Run as a non-root user inside the container
-RUN useradd --create-home --uid 1000 appuser
+# Run as a non-root user inside the container. The ID is one no account on the server uses
+# (not 1000, which Ubuntu gives the first person's login), because the server agent trusts
+# request files from this ID. Keep it the same as AGENT_REQUEST_UID in installer/lib/agentsetup.sh.
+RUN useradd --create-home --uid 10001 appuser
 
 # Install dependencies first so Docker caches this layer
 ARG INSTALL_DEV=false

@@ -22,7 +22,7 @@ TEST_DATABASE_URL = os.environ["TEST_DATABASE_URL"]
 class TestConfig:
     TESTING = True
     SQLALCHEMY_DATABASE_URI = TEST_DATABASE_URL
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
+    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "hide_parameters": True}   # as in app/config.py
     TOTP_ENCRYPTION_KEYS = [Fernet.generate_key().decode()]
     TOTP_REQUIRED_ROLES = ()
     PROXY_HOPS = 0

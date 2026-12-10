@@ -10,6 +10,7 @@
 : "${BACKUP_DIR:=/var/backups/athena}"
 : "${STATE_DIR:=/var/lib/athena}"
 : "${CONF_DIR:=/etc/athena}"
+: "${CA_DIR:=$CONF_DIR/ca}"
 : "${KEEP_DAILY:=14}"
 : "${KEEP_MONTHLY:=12}"
 
@@ -79,10 +80,14 @@ dc() { ( cd "$ATHENA_DIR" && docker compose "$@" ); }
 db_dump()       { dc exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >"$1"; }
 db_check_dump() { dc exec -T db pg_restore --list <"$1" >/dev/null; }
 db_revision()   { dc exec -T db sh -c 'psql -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select version_num from alembic_version"' 2>/dev/null | head -1; }
-ca_export()     { mkdir -p "$1" && dc cp caddy:/data/caddy/pki "$1"; }
+ca_export()     { [ -s "$CA_DIR/root.key" ] && mkdir -p "$1" && cp -p "$CA_DIR/root.crt" "$CA_DIR/root.key" "$1/"; }
 db_restore()    { dc exec -T db sh -c 'pg_restore --clean --if-exists --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <"$1"; }
 db_sql()        { dc exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v admin_user="$POSTGRES_USER" -v app_pw="$1" -v admin_pw="$2"' sh "$@"; }
-ca_import()     { dc cp "$1" caddy:/data/caddy/; }
+ca_import() {
+  install -d -m 700 "$CA_DIR"
+  install -m 600 "$1/root.key" "$CA_DIR/root.key" && install -m 644 "$1/root.crt" "$CA_DIR/root.crt" || return 1
+  dc run --rm --no-deps -T --entrypoint rm caddy -rf /data/caddy/pki/authorities/local /data/caddy/certificates/local
+}
 
 # ---------- the backup ----------
 
@@ -104,13 +109,13 @@ _do_backup() {
   cp "$CONF_DIR/backup.pub" "$stage/backup.pub"
   [ -s "$CONF_DIR/usb-drives" ] && cp "$CONF_DIR/usb-drives" "$stage/usb-drives"
   local ca=false
-  if ca_export "$stage/caddy" >/dev/null 2>&1 && [ -d "$stage/caddy/pki" ]; then ca=true; fi
+  if ca_export "$stage/ca" >/dev/null 2>&1 && [ -s "$stage/ca/root.key" ]; then ca=true; fi
 
   python3 - "$stage/manifest.json" "$(cat "$ATHENA_DIR/VERSION" 2>/dev/null || echo unknown)" "$(db_revision || true)" "$ca" <<'PY'
 import json, socket, sys, time
 json.dump({"created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "athena_version": sys.argv[2],
            "database_revision": sys.argv[3], "host": socket.gethostname(), "includes_certificate_authority": sys.argv[4] == "true",
-           "contents": ["database.dump", "athena.env", "backup.pub", "usb-drives (if any)", "caddy/pki (if present)", "manifest.json"]},
+           "contents": ["database.dump", "athena.env", "backup.pub", "usb-drives (if any)", "ca (Athena's certificate authority)", "manifest.json"]},
           open(sys.argv[1], "w"), indent=2)
 PY
 
@@ -193,7 +198,12 @@ restore_backup() {
   app_pw="$(grep -m1 '^APP_DB_PASSWORD=' "$ATHENA_DIR/.env" | cut -d= -f2-)"
   admin_pw="$(grep -m1 '^POSTGRES_PASSWORD=' "$ATHENA_DIR/.env" | cut -d= -f2-)"
   printf "ALTER ROLE athena_app PASSWORD :'app_pw';\nALTER ROLE :\"admin_user\" PASSWORD :'admin_pw';\n" | db_sql "$app_pw" "$admin_pw"
-  [ -d "$tmp/caddy/pki" ] && ca_import "$tmp/caddy/pki"
+  if [ -s "$tmp/ca/root.key" ]; then
+    ca_import "$tmp/ca" >/dev/null 2>&1 && echo "Certificate authority restored: staff computers keep trusting Athena."
+  elif [ -d "$tmp/caddy/pki" ]; then
+    echo "Note: this backup is from before Athena 0.8.0. Its certificate authority is not restored, because it was"
+    echo "not limited to Athena's address. Install this server's certificate on staff computers (athena cert)."
+  fi
   restore_server_settings "$tmp"
   dc up -d >/dev/null
   echo "Restore finished. Athena is starting. Check it with:  athena status"

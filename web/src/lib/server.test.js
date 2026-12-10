@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api'
 import {
-  HISTORY_RANGES, JOB_ACTIONS, actionLabel, agentStatus, ageText, backupFileWhen, backupRows, backupSummary,
+  HISTORY_RANGES, JOB_ACTIONS, actionLabel, agentStatus, ageText, lastSucceeded, backupFileWhen, backupRows, backupSummary,
   buildCheck, containerRows, diskChart, diskEmpty, diskOptions, formatBytes, formatPercent, formatUptime, historyEmpty,
   isFinished, isoAgeText, jobOutcome, jobState, needsReauth, packageRows, serverErrorMessage, thin,
   athenaUpdateSummary, updatesSummary, usageChart, usageOptions, usageSeverity,
@@ -179,7 +179,9 @@ describe('serverErrorMessage', () => {
 })
 describe('which actions ask for the password again', () => {
   it('asks for the risky ones only', () => {
-    for (const a of ['apply-updates', 'apply-athena-update', 'restart-services', 'reboot']) expect(needsReauth(a)).toBe(true)
+    for (const a of ['apply-updates', 'apply-athena-update', 'restart-services', 'update-containers', 'reboot']) {
+      expect(needsReauth(a)).toBe(true)
+    }
     for (const a of ['backup', 'check-updates', 'check-athena-update', 'docker-cleanup']) expect(needsReauth(a)).toBe(false)
     expect(needsReauth('format-disk')).toBe(false)
   })
@@ -187,6 +189,22 @@ describe('which actions ask for the password again', () => {
     for (const key of Object.keys(JOB_ACTIONS)) expect(actionLabel(key)).toBeTruthy()
     expect(actionLabel('mystery')).toBe('mystery')
     expect(actionLabel(undefined)).toBe('')
+  })
+})
+
+describe('lastSucceeded', () => {
+  const jobs = [
+    { action: 'update-containers', state: 'failed', finished_at: 300 },
+    { action: 'backup', state: 'succeeded', finished_at: 250 },
+    { action: 'update-containers', state: 'succeeded', finished_at: 200 },
+    { action: 'update-containers', state: 'succeeded', finished_at: 100 },
+  ]
+  it('finds the newest successful run of an action', () => {
+    expect(lastSucceeded(jobs, 'update-containers')).toBe(200)
+  })
+  it('is null when there is none', () => {
+    expect(lastSucceeded(jobs, 'reboot')).toBeNull()
+    expect(lastSucceeded(undefined, 'backup')).toBeNull()
   })
 })
 

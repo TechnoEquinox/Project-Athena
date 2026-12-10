@@ -13,7 +13,7 @@ from .clients import _get_client, _int_arg
 from .extensions import db
 from .models import Appointment, Client, ClientDevice, Location, Tech, appointment_device
 from .retention import _expired, _restorable_until, retention_days
-from .validation import ValidationError, clean_appointment
+from .validation import MAX_ID, ValidationError, clean_appointment, parse_timestamp
 
 bp = Blueprint("appointments", __name__, url_prefix="/api")
 
@@ -142,7 +142,7 @@ def _opt_id(name: str) -> int | None:
     if raw is None:
         return None
     value = int(raw)
-    if value < 1:
+    if not 1 <= value <= MAX_ID:
         raise ValueError(name)
     return value
 
@@ -151,10 +151,10 @@ def _query_time(name: str) -> datetime | None:
     raw = request.args.get(name)
     if raw is None:
         return None
-    value = datetime.fromisoformat(raw)
-    if value.tzinfo is None:
+    value = parse_timestamp(raw)
+    if value is None:
         raise ValueError(name)
-    return value.astimezone(timezone.utc)
+    return value
 
 
 # ---------- appointments ----------

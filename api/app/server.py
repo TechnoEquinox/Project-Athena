@@ -34,6 +34,7 @@ ACTIONS = {
     "apply-athena-update": True,
     "restart-services": True,
     "docker-cleanup": False,
+    "update-containers": True,
     "reboot": True,
 }
 

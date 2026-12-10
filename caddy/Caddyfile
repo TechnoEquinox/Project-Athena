@@ -1,8 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Connor Bailey
-
 {
 	admin off
+	skip_install_trust
+	# Athena's own certificate authority, limited to this server's address (installer/lib/ca.sh).
+	# Caddy makes short-lived certificates under it and renews them by itself.
+	pki {
+		ca local {
+			name "Athena"
+			root {
+				format pem_file
+				cert /athena-ca/root.crt
+				key /athena-ca/root.key
+			}
+		}
+	}
 }
 
 {$ATHENA_HOST} {
@@ -14,7 +26,7 @@
 	}
 
 	header {
-		Strict-Transport-Security "max-age=86400"
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"

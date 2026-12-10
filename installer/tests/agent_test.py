@@ -10,8 +10,10 @@ import os
 import tarfile
 import sys
 import tempfile
+import signal
 import time
 import unittest
+from unittest import mock
 import warnings
 
 warnings.simplefilter("ignore", ResourceWarning)
@@ -92,6 +94,41 @@ class RequestChecks(Base):
         real = os.path.join(TMP, "real.json"); json.dump({}, open(real, "w"))
         link = os.path.join(agent.REQUESTS, ID + ".json"); os.symlink(real, link)
         self.assertEqual(agent.load_request(link)[1], "not a plain file")
+
+    def test_pipe_refused_without_waiting(self):
+        p = os.path.join(agent.REQUESTS, ID + ".json"); os.mkfifo(p)
+        self.assertEqual(agent.load_request(p)[1], "not a plain file")
+
+    # The race (audit finding L-7): the early lstat sees a plain file, then it is swapped before the open.
+    def swapped_after_check(self):
+        decoy = os.path.join(TMP, "decoy.json"); open(decoy, "w").write("{}")
+        return mock.patch.object(agent.os, "lstat", lambda path: os.stat(decoy))
+
+    def test_symlink_swapped_in_after_the_check_is_refused(self):
+        real = os.path.join(TMP, "real.json"); write_req(); os.rename(os.path.join(agent.REQUESTS, ID + ".json"), real)
+        link = os.path.join(agent.REQUESTS, ID + ".json"); os.symlink(real, link)
+        with self.swapped_after_check():
+            self.assertEqual(agent.load_request(link)[1], "not a plain file")
+
+    def test_pipe_swapped_in_after_the_check_is_refused_without_waiting(self):
+        p = os.path.join(agent.REQUESTS, ID + ".json"); os.mkfifo(p)
+        signal.signal(signal.SIGALRM, lambda *a: self.fail("the agent waited on a pipe"))
+        signal.alarm(5)
+        try:
+            with self.swapped_after_check():
+                self.assertEqual(agent.load_request(p)[1], "not a plain file")
+        finally:
+            signal.alarm(0)
+
+    def test_file_that_grows_after_the_size_check_is_refused(self):
+        p = write_req()
+        real_fstat = os.fstat
+        def fstat_then_grow(fd):
+            st = real_fstat(fd)
+            open(p, "a").write(" " * 5000)
+            return st
+        with mock.patch.object(agent.os, "fstat", fstat_then_grow):
+            self.assertEqual(agent.load_request(p)[1], "too large")
 
     def test_wrong_owner(self):
         agent.REQUEST_UID = os.getuid() + 1
@@ -270,13 +307,29 @@ class Actions(unittest.TestCase):
         mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("agent_real", real))
         real.exec_module(mod)
         self.assertEqual(set(mod.ACTIONS), {"backup", "check-updates", "apply-updates", "restart-services",
-                                            "docker-cleanup", "reboot", "check-athena-update", "apply-athena-update"})
+                                    "docker-cleanup", "update-containers", "reboot",
+                                    "check-athena-update", "apply-athena-update"})
         # the Athena update actions run no fixed commands of their own and take nothing from a request
         for name in ("check-athena-update", "apply-athena-update"):
             self.assertEqual(mod.ACTIONS[name]["steps"], [])
         # cleanup only removes unused leftovers: never "-a" (all unused images) or volumes
         flat = [part for step in mod.ACTIONS["docker-cleanup"]["steps"] for part in step]
         self.assertNotIn("-a", flat); self.assertNotIn("volume", flat); self.assertNotIn("system", flat)
+
+    
+    def test_container_update_backs_up_first_and_keeps_data(self):
+        spec = agent.ACTIONS["update-containers"]
+        self.assertEqual(spec["steps"][0], ["/usr/local/sbin/athena-backup"])
+        self.assertEqual(spec["cwd"], agent.ATHENA_DIR)
+        self.assertIn(["docker", "compose", "--profile", "tools", "pull", "db", "caddy", "web"], spec["steps"])
+        self.assertIn(["docker", "compose", "--profile", "tools", "build", "--pull", "api", "mailer", "migrate"],
+                      spec["steps"])
+        # images are fetched before anything restarts, and nothing removes the database or its volume
+        steps = [" ".join(step) for step in spec["steps"]]
+        self.assertLess(steps.index("docker compose --profile tools pull db caddy web"), steps.index("docker compose up -d"))
+        flat = [part for step in spec["steps"] for part in step]
+        for bad in ("down", "-v", "--volumes", "volume", "rm", "-a", "system"):
+            self.assertNotIn(bad, flat)
 
 class AthenaUpdate(Base):
     """Checking for and installing a new Athena release. (Checking against a fake GitHub repo)"""

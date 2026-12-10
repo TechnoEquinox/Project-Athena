@@ -25,6 +25,7 @@ import {
 } from '../lib/server'
 import { getAthenaUpdate, getBackups, getHealth, getHistory, getUpdates, listJobs } from '../serverApi'
 import { useAuth } from '../stores/auth'
+import { lastSucceeded } from '../lib/server'
 
 const REFRESH_MS = 15000
 
@@ -87,12 +88,14 @@ watch(() => runner.job.value?.id, async (id) => {
   jobCard.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 })
 const busy = computed(() => runner.active.value || serverBusy.value)
+const containersUpdatedAt = computed(() => lastSucceeded(jobs.value, 'update-containers'))
 const notice = ref('')
 
 const ask = ref({ open: false, action: '', busy: false, error: '' })
 const REAUTH_TEXT = {
   'apply-updates': 'Installing updates changes the server. Enter your password and code to continue.',
   'restart-services': 'Athena will be unavailable for about 30 seconds. Enter your password and code to continue.',
+  'update-containers': 'Athena makes a backup first, then downloads the newest images and restarts anything that changed. It may be unavailable for a minute or two.',
   'apply-athena-update': 'Athena makes a backup first, then installs the new version. It Athena web services will be unavailable for a few minutes.',
   reboot: 'The whole server will restart and Athena will be unavailable for a minute or two. Enter your password and code to continue.',
 }
@@ -238,7 +241,8 @@ const diskOpts = diskOptions()
 
       <BackupsCard :backups="backups" :busy="busy" @run="run" />
       <UpdatesCard :updates="updates" :athena-update="athenaUpdate" :athena-version="health.athena_version || ''"
-                   :reboot-required="!!health.reboot_required" :busy="busy" @run="run" />
+                   :reboot-required="!!health.reboot_required" :containers-updated-at="containersUpdatedAt"
+                   :busy="busy" @run="run" />
       <PowerCard :busy="busy" @run="run" />
 
       <Card>

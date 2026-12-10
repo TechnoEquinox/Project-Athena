@@ -17,6 +17,8 @@ export LOG_FILE="${LOG_FILE:-/var/log/athena-install.log}"
 . "$SRC_DIR/installer/lib/config.sh"
 . "$SRC_DIR/installer/lib/emailsetup.sh"
 . "$SRC_DIR/installer/lib/system.sh"
+. "$SRC_DIR/installer/lib/deploy.sh"
+. "$SRC_DIR/installer/lib/ca.sh"
 . "$SRC_DIR/installer/lib/firewall.sh"
 . "$SRC_DIR/installer/lib/backupsetup.sh"
 . "$SRC_DIR/installer/lib/agentsetup.sh"
@@ -106,18 +108,15 @@ if confirm "Turn on the firewall so only your library network can reach this ser
 fi
 
 step "4 of 10: Copying Athena to $INSTALL_DIR"
-mkdir -p "$INSTALL_DIR"
-if [ "$(readlink -f "$SRC_DIR")" != "$(readlink -f "$INSTALL_DIR")" ]; then
-  tar -C "$SRC_DIR" --exclude=./.env --exclude=./web/dist --exclude=./web/node_modules -cf - . | tar -C "$INSTALL_DIR" -xf -
-  ok "Files copied."
-else
-  ok "Already running from $INSTALL_DIR."
-fi
+copy_release "$SRC_DIR" "$INSTALL_DIR"
+ok "Files copied. Only root can change them."
 cd "$INSTALL_DIR"
 
 step "5 of 10: Creating secret settings"
+FRESH_INSTALL=1
 if [ -e .env ]; then
-  ok "Found an existing .env - keeping your passwords and keys exactly as they are."
+  FRESH_INSTALL=0
+  ok "Found an existing .env. Athena will keep its existing database password and encryption key."
 else
   write_env .env.example .env "$ATHENA_HOST" "$TZ_CHOICE" "$FY_CHOICE"
   ok "Created .env with freshly generated passwords and encryption key."
@@ -127,11 +126,13 @@ if [ "$EMAIL_CONFIGURE" = 1 ]; then
   apply_email_settings .env
   ok "Saved the email settings in .env."
 fi
+ensure_ca "$(env_get .env ATHENA_HOST)"
 
 step "6 of 10: Building and starting Athena (slowest step)"
 prepare_agent_dirs   # the web app mounts these folders, so they must exist first
+refresh_images
 say "Building the web pages..."
-docker compose run --rm --user 0:0 web sh -c "npm ci && npm run build" >>"$LOG_FILE" 2>&1 \
+build_web "$INSTALL_DIR" >>"$LOG_FILE" 2>&1 \
   || die "Building the web pages failed. See $LOG_FILE (last lines: $(tail -3 "$LOG_FILE" | tr '\n' ' '))"
 ok "Web pages built."
 say "Starting the database..."
@@ -150,6 +151,7 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 [ "${HEALTHY:-0}" = "1" ] || die "Athena started but is not answering. Run:  cd $INSTALL_DIR && docker compose logs api"
+if [ "$CA_NEW" = 1 ]; then caddy_reset_pki; fi
 ok "Athena is running and healthy."
 
 step "7 of 10: Firewall"
@@ -170,16 +172,15 @@ setup_agent
 step "10 of 10: Certificate for staff computers"
 CERT_OUT="/root/athena-root-ca.crt"
 [ -n "${SUDO_USER:-}" ] && [ -d "/home/$SUDO_USER" ] && CERT_OUT="/home/$SUDO_USER/athena-root-ca.crt"
-for _ in $(seq 1 20); do
-  docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$CERT_OUT" >>"$LOG_FILE" 2>&1 && break
-  sleep 2
-done
-if [ -s "$CERT_OUT" ]; then
-  [ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER" "$CERT_OUT" 2>/dev/null || true
-  CERT_FP="$(openssl x509 -in "$CERT_OUT" -noout -fingerprint -sha256 | cut -d= -f2)"
-  ok "Certificate saved to $CERT_OUT"
-else
-  warn "Could not export the certificate yet. Later run:  athena cert"
+install -m 644 "$CA_DIR/root.crt" "$CERT_OUT"
+[ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER" "$CERT_OUT" 2>/dev/null || true
+CERT_FP="$(ca_fingerprint)"
+ok "Certificate saved to $CERT_OUT"
+CERT_NOTE=""
+if [ "$CA_NEW" = 1 ] && [ "${FRESH_INSTALL:-1}" = 0 ]; then
+  CERT_NOTE="
+      THIS IS A NEW CERTIFICATE. On every staff computer, install it and
+      remove the old one (see README, 'Replacing an older certificate')."
 fi
 
 if [ "$EMAIL_CONFIGURE" = 1 ]; then
@@ -207,7 +208,7 @@ cat <<DONE
    2. Copy the certificate file to staff computers:
           ${CERT_OUT:-/root/athena-root-ca.crt}
       Its fingerprint (to confirm you have the right file):
-          ${CERT_FP:-run 'athena cert' to see it}
+          ${CERT_FP:-run 'athena cert' to see it}${CERT_NOTE}
    3. Backups run every night (2:45am), encrypted, into /var/backups/athena
    4. $EMAIL_NOTE
    5. Recommended: plug in a USB drive and run:   athena usb-setup

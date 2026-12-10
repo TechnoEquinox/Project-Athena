@@ -7,12 +7,16 @@
 
 : "${SBIN_DEST:=/usr/local/sbin}"
 : "${STATE_DIR:=/var/lib/athena}"
-: "${AGENT_REQUEST_UID:=1000}"   # the user ID the web app runs as inside its container
+: "${AGENT_REQUEST_UID:=10001}"  # the user ID the web app runs as inside its container (api/Dockerfile)
 
 # The folders must exist BEFORE the containers start, because the web app mounts them.
 prepare_agent_dirs() {
   install -d -m 755 "$STATE_DIR" "$STATE_DIR/agent" "$STATE_DIR/agent/out"
   install -d -m 700 -o "$AGENT_REQUEST_UID" -g "$AGENT_REQUEST_UID" "$STATE_DIR/agent/requests"
+  # Only the web app may drop requests in.
+  local clash
+  clash="$(getent passwd "$AGENT_REQUEST_UID" 2>/dev/null | cut -d: -f1 || true)"
+  [ -z "$clash" ] || warn "The account '$clash' has user ID $AGENT_REQUEST_UID, the ID Athena's web app uses, so it could ask the server agent to run jobs. Give that account a different ID."
 }
 
 setup_agent() {

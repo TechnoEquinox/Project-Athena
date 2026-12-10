@@ -11,7 +11,7 @@ from .auth import clock
 from .auth.middleware import roles_required
 from .extensions import db
 from .models import Appointment, Booking, CallLog, Client, ClientDevice
-from .validation import ValidationError, clean_client, clean_device
+from .validation import MAX_ID, ValidationError, clean_client, clean_device
 
 bp = Blueprint("clients", __name__, url_prefix="/api/clients")
 
@@ -86,7 +86,7 @@ def _int_arg(name: str, default: int, low: int, high: int | None = None) -> int:
     if raw is None:
         return default
     value = int(raw)   # ValueError on junk
-    if value < low or (high is not None and value > high):
+    if value < low or value > (MAX_ID if high is None else high):
         raise ValueError(name)
     return value
 

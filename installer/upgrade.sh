@@ -23,6 +23,10 @@ export INSTALL_DIR SBIN_DEST LOG_FILE
 . "$SRC_DIR/installer/lib/backupsetup.sh"
 # shellcheck source=/dev/null
 . "$SRC_DIR/installer/lib/agentsetup.sh"
+# shellcheck source=/dev/null
+. "$SRC_DIR/installer/lib/deploy.sh"
+# shellcheck source=/dev/null
+. "$SRC_DIR/installer/lib/ca.sh"
 
 : >>"$LOG_FILE" 2>/dev/null && chmod 600 "$LOG_FILE" 2>/dev/null || true
 trap 'printf "\n[stopped] The upgrade did not finish. See %s for details.\n" "$LOG_FILE" >&2' ERR
@@ -50,16 +54,15 @@ ATHENA_DIR="$INSTALL_DIR" "$SBIN_DEST/athena-backup" >>"$LOG_FILE" 2>&1 \
 ok "Backup made."
 
 step "2 of 5: Copying the new files (your .env is kept)"
-if [ "$(readlink -f "$SRC_DIR")" != "$(readlink -f "$INSTALL_DIR")" ]; then
-  tar -C "$SRC_DIR" --exclude=./.env --exclude=./web/dist --exclude=./web/node_modules -cf - . \
-    | tar -C "$INSTALL_DIR" -xf -
-fi
+copy_release "$SRC_DIR" "$INSTALL_DIR"
 cd "$INSTALL_DIR"
 ok "Files copied."
 
 step "3 of 5: Building"
 prepare_agent_dirs
-run_logged "Building the web pages..." docker compose run --rm --user 0:0 web sh -c "npm ci && npm run build"
+ensure_ca "$(grep -m1 '^ATHENA_HOST=' .env | cut -d= -f2-)"
+refresh_images
+run_logged "Building the web pages..." build_web "$INSTALL_DIR"
 run_logged "Starting the database..." docker compose up -d --build db
 for _ in $(seq 1 60); do
   [ "$(docker inspect -f '{{.State.Health.Status}}' athena-db-1 2>/dev/null)" = "healthy" ] && break
@@ -78,6 +81,10 @@ for _ in $(seq 1 60); do
 done
 [ "$HEALTHY" = 1 ] || die "Athena was updated but is not answering yet. Run:  cd $INSTALL_DIR && docker compose logs api"
 ok "Athena is running."
+if [ "$CA_NEW" = 1 ]; then
+  caddy_reset_pki
+  warn "Athena now has a new certificate. Until it is installed on each staff computer, browsers will present a security warning. On the server run 'athena cert', then follow 'Replacing an older certificate' in the README."
+fi
 
 step "5 of 5: Refreshing the helper programs"
 if [ "${ATHENA_UPGRADE_SKIP_HOST_FILES:-0}" = "1" ]; then

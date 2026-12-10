@@ -38,7 +38,7 @@ case "$cmd" in
   create-admin|create-user|unlock-user|reset-totp) flask_cmd "$cmd" "$@" ;;
   cert)
     out="${SUDO_USER:+/home/$SUDO_USER}"; out="${out:-/root}/athena-root-ca.crt"
-    docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$out"
+    install -m 644 /etc/athena/ca/root.crt "$out"
     [ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER" "$out" || true
     echo "Saved: $out"; openssl x509 -in "$out" -noout -subject -fingerprint -sha256 ;;
     backup)  ATHENA_DIR="$DIR" /usr/local/sbin/athena-backup && athena backup-status ;;

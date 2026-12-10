@@ -11,11 +11,13 @@ import time
 from app import create_app
 from app.email_queue import process_due, purge_finished
 from app.extensions import db
+from app.log_privacy import hide_database_details
 
 POLL_SECONDS = 15
 PURGE_EVERY_SECONDS = 6 * 60 * 60
 
 log = logging.getLogger("athena.mailer")
+hide_database_details(log) # sanitize patron data from database logs
 stopping = False
 
 

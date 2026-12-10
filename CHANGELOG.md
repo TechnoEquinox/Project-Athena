@@ -45,3 +45,24 @@
 - Added a "mailer" service that sends the queued emails. Athena only sends email and never receives any
 - Mail server settings (SMTP, for example a Gmail account with an app password) are set in the server's .env file; see the README for details
 - Added mail server setup to the installer script
+
+## v0.8.0
+- Security: Athena's installed files in /opt/athena now belong to root, and no other account on the server can change them
+- Security: The web app now runs as user ID 10001, which no account on the server uses, so only the web app can send jobs to the server agent
+- Security: Installing an Athena update, or re-running install.sh, now downloads the newest PostgreSQL, Caddy, Python, and Node images
+- Security: Athena now makes its own certificate authority, limited to the server's address, instead of using Caddy's. Staff computers must install the new certificate and remove the old "Caddy Local Authority"
+- Security: Limited the secrets exposed to the database container by removing unnecessary secrets from the scope of the database.
+- Security: Logged database errors no longer include patron details, and each container keeps at most 50 MB of logs
+- Security: The server agent now reads each request file in a way that can't be raced
+- Security: Fixed an issue where the web build runs npm install scripts as root
+- Security: Dependabot now opens weekly update PRs, with a 7 day wait on new versions and no automatic PostgreSQL major updates
+- Security: The server health check runs in a locked down sandbox, and the USB backup in a lighter sandbox
+- Security: HSTS raised to one year
+- Security: Release workflow's checkout action is now pinned to a commit
+- Fixed an issue where the value of RETENTION_DAYS in the .env was not being used
+- Fixed an issue where large IDs, integers, and dates are handled properly 
+- Backups now include Athena's certificate authority from /etc/athena/ca. Backups from older versions restore everything except their old certificate authority
+- Added "Update Athena's containers" to the Updates card on the Maintenance page, so their security fixes can be installed between Athena releases
+- Every pull request now runs the full test suites and security scans in GitHub Actions, and must pass them before it can be merged
+- Sending a test email shows why it failed again, instead of a generic message (false positive report from CodeQL)
+- Removed unnecessary pycache files from the project repo

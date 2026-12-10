@@ -6,13 +6,14 @@ import { computed } from 'vue'
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Tag from 'primevue/tag'
-import { athenaUpdateSummary, packageRows, updatesSummary } from '../lib/server'
+import { ageText, athenaUpdateSummary, packageRows, updatesSummary } from '../lib/server'
 
 const props = defineProps({
   updates: { type: Object, default: null },
   athenaUpdate: { type: Object, default: null },
   athenaVersion: { type: String, default: '' },
   rebootRequired: { type: Boolean, default: false },
+  containersUpdatedAt: { type: Number, default: null },
   busy: { type: Boolean, default: false },
 })
 defineEmits(['run'])
@@ -63,6 +64,19 @@ const athena = computed(() => athenaUpdateSummary(props.athenaUpdate, props.athe
       <p class="muted">
         Installing can take several minutes. Athena keeps running, but may be slow. Some updates ask for a
         server restart afterwards. Back up first if you want to be extra careful.
+      </p>
+      <h4 class="sectop">Athena's containers</h4>
+      <p>
+        The database, web server and Python parts of Athena get their security fixes separately from Ubuntu.
+        (Last updated: {{ containersUpdatedAt ? ageText(containersUpdatedAt) : 'no record yet' }}).
+      </p>
+      <div class="sectop btnrow">
+        <Button label="Update Athena's containers" icon="pi pi-download" :disabled="busy"
+                @click="$emit('run', 'update-containers')" />
+      </div>
+      <p class="muted">
+        Athena takes a backup first, then downloads the newest images and restarts anything
+        that changed. Services will be unavailable for a minute or two.
       </p>
     </template>
   </Card>

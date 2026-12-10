@@ -5,6 +5,8 @@ import re
 from datetime import date, datetime, timezone
 from .models import CALL_STATUSES
 
+MAX_ID = 2_147_483_647
+MIN_YEAR, MAX_YEAR = 1900, 2200
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 ZIP_RE = re.compile(r"\d{5}")
 
@@ -140,21 +142,39 @@ def _int(value, field: str, *, low: int = 1, high: int | None = None) -> int:
         raise ValidationError(
             field, f"Must be between {low} and {high}." if high is not None else f"Must be at least {low}."
         )
+    if value > MAX_ID:
+        raise ValidationError(field, f"Must be at most {MAX_ID}.")
     return value
+
+
+def parse_timestamp(text: str) -> datetime | None:
+    """An ISO 8601 date and time with a time zone offset, in UTC. None if it is not one,
+    or if its year is outside MIN_YEAR..MAX_YEAR."""
+    try:
+        parsed = datetime.fromisoformat(text.strip())
+        if parsed.tzinfo is None:
+            return None
+        parsed = parsed.astimezone(timezone.utc)   # OverflowError near year 1 or 9999
+    except (ValueError, OverflowError):
+        return None
+    return parsed if MIN_YEAR <= parsed.year <= MAX_YEAR else None
 
 
 def _timestamp(value, field: str = "appointment_at") -> datetime:
     if not isinstance(value, str):
         raise ValidationError(field, "Must be a date and time.")
     try:
-        parsed = datetime.fromisoformat(value.strip())
+        naive = datetime.fromisoformat(value.strip()).tzinfo is None
     except ValueError:
-        raise ValidationError(
-            field, "Must be ISO 8601, like 2026-11-02T14:30:00-05:00."
-        ) from None
-    if parsed.tzinfo is None:
+        naive = False
+    if naive:
         raise ValidationError(field, "Must include a time zone offset.")
-    return parsed.astimezone(timezone.utc)
+    parsed = parse_timestamp(value)
+    if parsed is None:
+        raise ValidationError(
+            field, f"Must be ISO 8601, like 2026-11-02T14:30:00-05:00, between {MIN_YEAR} and {MAX_YEAR}."
+        )
+    return parsed
 
 
 def clean_notes(value) -> str | None:

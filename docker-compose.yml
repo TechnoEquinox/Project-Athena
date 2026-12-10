@@ -1,11 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Connor Bailey
 
+# Every container keeps at most 5 log files of 10 MB each. 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 services:
   db:
     image: postgres:17
     restart: unless-stopped
-    env_file: .env
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     ports:
       - "127.0.0.1:5432:5432" # localhost only
     volumes:
@@ -20,6 +32,7 @@ services:
   api:
     build: ./api
     restart: unless-stopped
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy
@@ -28,7 +41,7 @@ services:
       TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY}
       TOTP_REQUIRED_ROLES: ${TOTP_REQUIRED_ROLES:-admin,manager}
       PROXY_HOPS: "1"
-      RETENTION_DAYS: ${retention_days:-30}
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
       LIBRARY_TIMEZONE: ${LIBRARY_TIMEZONE:-America/New_York}
       FISCAL_YEAR_START_MONTH: ${FISCAL_YEAR_START_MONTH:-7}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -49,6 +62,7 @@ services:
     # Sends the appointment emails that the web app queues. Outgoing only; it never receives mail.
     build: ./api
     restart: unless-stopped
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy
@@ -67,6 +81,7 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging: *logging
     network_mode: host           # so ufw governs ports 80 and 443
     depends_on:
       - api
@@ -74,13 +89,15 @@ services:
       ATHENA_HOST: ${ATHENA_HOST:?set ATHENA_HOST in .env}
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data         # holds the CA's private key, so back it up
+      - /etc/athena/ca:/athena-ca:ro   # Athena's own certificate authority (installer/lib/ca.sh)
+      - caddy_data:/data         # Caddy's short-lived certificates, renewed automatically
       - caddy_config:/config
       - ./web/dist:/srv/athena:ro  # static files for the web frontend
   
   migrate:
     build: ./api
     profiles: ["tools"]          # not started by a normal `up`
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy
@@ -95,6 +112,7 @@ services:
   web:
     image: node:22-alpine
     profiles: ["tools"]
+    logging: *logging
     working_dir: /app
     user: "1000:1000"
     environment:
@@ -104,12 +122,41 @@ services:
       - ./web:/app
     command: ["npm", "run", "build"]
   
+  webbuild:
+    # Builds the web pages for install.sh and upgrade.sh (build_web in installer/lib/deploy.sh).
+    # It runs as a user no account on the server has, with no extra powers, sees the source
+    # read-only, and skips dependency install scripts, so a bad package can't change Athena's
+    # files. The built pages come back as a tar stream on stdout (audit finding L-8).
+    image: node:22-alpine
+    profiles: ["tools"]
+    logging: *logging
+    user: "10002:10002"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
+      npm_config_update_notifier: "false"
+    volumes:
+      - ./web:/src:ro
+    command:
+      - sh
+      - -ec
+      - |
+        mkdir /tmp/app
+        cp -R /src/. /tmp/app/
+        rm -rf /tmp/app/node_modules /tmp/app/dist
+        cd /tmp/app
+        npm ci --ignore-scripts --no-audit --no-fund >&2
+        npm run build >&2
+        tar -C dist -cf - .
   test:
     build:
       context: ./api
       args:
         INSTALL_DEV: "true"
     profiles: ["tools"]
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy
