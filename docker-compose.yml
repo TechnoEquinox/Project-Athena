@@ -122,6 +122,34 @@ services:
       - ./web:/app
     command: ["npm", "run", "build"]
   
+  webbuild:
+    # Builds the web pages for install.sh and upgrade.sh (build_web in installer/lib/deploy.sh).
+    # It runs as a user no account on the server has, with no extra powers, sees the source
+    # read-only, and skips dependency install scripts, so a bad package can't change Athena's
+    # files. The built pages come back as a tar stream on stdout (audit finding L-8).
+    image: node:22-alpine
+    profiles: ["tools"]
+    logging: *logging
+    user: "10002:10002"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
+      npm_config_update_notifier: "false"
+    volumes:
+      - ./web:/src:ro
+    command:
+      - sh
+      - -ec
+      - |
+        mkdir /tmp/app
+        cp -R /src/. /tmp/app/
+        rm -rf /tmp/app/node_modules /tmp/app/dist
+        cd /tmp/app
+        npm ci --ignore-scripts --no-audit --no-fund >&2
+        npm run build >&2
+        tar -C dist -cf - .
   test:
     build:
       context: ./api

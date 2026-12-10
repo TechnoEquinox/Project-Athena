@@ -62,7 +62,7 @@ step "3 of 5: Building"
 prepare_agent_dirs
 ensure_ca "$(grep -m1 '^ATHENA_HOST=' .env | cut -d= -f2-)"
 refresh_images
-run_logged "Building the web pages..." docker compose run --rm --user 0:0 web sh -c "npm ci && npm run build"
+run_logged "Building the web pages..." build_web "$INSTALL_DIR"
 run_logged "Starting the database..." docker compose up -d --build db
 for _ in $(seq 1 60); do
   [ "$(docker inspect -f '{{.State.Health.Status}}' athena-db-1 2>/dev/null)" = "healthy" ] && break

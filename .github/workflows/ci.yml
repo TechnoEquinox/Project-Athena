@@ -87,6 +87,19 @@ jobs:
       - run: bash installer/tests/upgrade_test.sh
       - run: bash installer/tests/ca_test.sh
       - run: bash installer/tests/compose_test.sh
+      - run: bash installer/tests/webbuild_test.sh
+      - name: Build the web pages the way the installer does
+        env:
+          ATHENA_HOST: ci.test   # docker-compose.yml requires it, though the build doesn't use it
+        run: |
+          ATHENA_INSTALL_OWNER="$(id -u):$(id -g)"
+          export ATHENA_INSTALL_OWNER LOG_FILE=/dev/null
+          . installer/lib/ui.sh
+          . installer/lib/deploy.sh
+          build_web "$PWD"
+          test -s web/dist/index.html
+          test -z "$(find web/dist ! -type f ! -type d)"
+          find web/dist | head -20
       - run: sudo bash installer/tests/uninstall_test.sh </dev/null   # uninstall.sh insists on root; the test uses a pretend filesystem
       - run: python3 installer/tests/agent_test.py
 

@@ -54,6 +54,7 @@
 - Security: Limited the secrets exposed to the database container by removing unnecessary secrets from the scope of the database.
 - Security: Logged database errors no longer include patron details, and each container keeps at most 50 MB of logs
 - Security: The server agent now reads each request file in a way that can't be raced
+- Security: Fixed an issue where the web build runs npm install scripts as root
 - Fixed an issue where the value of RETENTION_DAYS in the .env was not being used
 - Fixed an issue where large IDs, integers, and dates are handled properly 
 - Backups now include Athena's certificate authority from /etc/athena/ca. Backups from older versions restore everything except their old certificate authority

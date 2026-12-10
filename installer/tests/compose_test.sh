@@ -38,6 +38,14 @@ t no_env_file         bash -c "! grep -Eq '^[[:space:]]*env_file:' '$ROOT/docker
 
 # L-3: every container's logs are capped
 t all_logs_capped     q "all(v.get('logging',{}).get('driver') == 'json-file' and v['logging'].get('options',{}).get('max-size') and v['logging']['options'].get('max-file') for v in s.values())"
-t checked_all         q "set(s) >= {'db','api','mailer','caddy','migrate','web','test'}"
+t checked_all         q "set(s) >= {'db','api','mailer','caddy','migrate','web','webbuild','test'}"
+
+# L-8: the web build runs as an ordinary user, with no extra powers, and can't change the source
+t webbuild_not_root   q "s['webbuild']['user'].split(':')[0] not in ('', '0', 'root')"
+t webbuild_no_caps    q "s['webbuild']['cap_drop'] == ['ALL']"
+t webbuild_no_privs   q "'no-new-privileges:true' in s['webbuild']['security_opt']"
+t webbuild_src_ro     q "[v['read_only'] for v in s['webbuild']['volumes'] if v['target'] == '/src'] == [True]"
+t webbuild_one_mount  q "len(s['webbuild']['volumes']) == 1"
+t webbuild_no_scripts q "'npm ci --ignore-scripts' in ' '.join(s['webbuild']['command'])"
 
 echo "passed: $pass  failed: $fail"; [ "$fail" -eq 0 ]

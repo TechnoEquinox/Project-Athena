@@ -132,7 +132,7 @@ step "6 of 10: Building and starting Athena (slowest step)"
 prepare_agent_dirs   # the web app mounts these folders, so they must exist first
 refresh_images
 say "Building the web pages..."
-docker compose run --rm --user 0:0 web sh -c "npm ci && npm run build" >>"$LOG_FILE" 2>&1 \
+build_web "$INSTALL_DIR" >>"$LOG_FILE" 2>&1 \
   || die "Building the web pages failed. See $LOG_FILE (last lines: $(tail -3 "$LOG_FILE" | tr '\n' ' '))"
 ok "Web pages built."
 say "Starting the database..."

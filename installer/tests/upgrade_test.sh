@@ -16,6 +16,9 @@ cat >"$D/bin/docker" <<'X'
 echo "docker $*" >>"$FAKE_LOG"
 [ "$1" = "inspect" ] && { echo healthy; exit 0; }
 [ -n "${FAIL_ON:-}" ] && case "$*" in *"$FAIL_ON"*) echo "pretend failure"; exit 1;; esac
+case "$*" in *"run --rm -T webbuild"*)   # the built pages, as a tar stream
+  b="$(mktemp -d)"; echo built >"$b/index.html"; tar -C "$b" -cf - .; rm -rf "$b";;
+esac
 exit 0
 X
 printf '#!/usr/bin/env bash\nexit 0\n' >"$D/bin/curl"
@@ -47,16 +50,17 @@ t ok_run run_upgrade
 t copies_new_files   [ "$(cat "$D/opt/web/app.txt" 2>/dev/null)" = "newfile" ]
 t version_updated    [ "$(cat "$D/opt/VERSION")" = "0.6.0" ]
 t env_untouched      [ "$(cat "$D/opt/.env")" = "$(printf 'ATHENA_HOST=athena.test.lan\nSECRET=keep')" ]
-t dist_untouched     [ "$(cat "$D/opt/web/dist/index.html")" = "old" ]
+t dist_rebuilt       [ "$(cat "$D/opt/web/dist/index.html")" = "built" ]
 t backup_first       [ "$(head -1 "$D/log")" = "backup" ]
 t migrates           grep -q "run --rm migrate" "$D/log"
 t restarts           grep -q "up -d --build$" "$D/log"
-t builds_web         grep -q "npm ci && npm run build" "$D/log"
+t builds_web         grep -q "compose run --rm -T webbuild$" "$D/log"
+t not_as_root        no grep -q -- "--user 0:0" "$D/log"
 t owned_by_root      [ -z "$(find "$D/opt" ! -uid "$(id -u)" -print -quit)" ]
 t nobody_else_writes [ -z "$(find "$D/opt" -perm /022 -print -quit)" ]
 t pulls_images       grep -q "compose --profile tools pull db caddy web$" "$D/log"
 t rebuilds_on_newest grep -q "compose --profile tools build --pull api mailer migrate$" "$D/log"
-t pulls_before_build [ "$(grep -n 'pull db caddy web' "$D/log" | cut -d: -f1)" -lt "$(grep -n 'npm ci' "$D/log" | cut -d: -f1)" ]
+t pulls_before_build [ "$(grep -n 'pull db caddy web' "$D/log" | cut -d: -f1)" -lt "$(grep -n 'webbuild' "$D/log" | cut -d: -f1)" ]
 
 t makes_limited_ca   bash -c "openssl x509 -in '$D/ca/root.crt' -noout -ext nameConstraints | grep -q 'DNS:athena.test.lan'"
 t resets_caddy_pki   grep -q "exec -T caddy rm -rf /data/caddy/pki/authorities/local" "$D/log"
