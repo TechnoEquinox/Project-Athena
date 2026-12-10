@@ -110,7 +110,7 @@ services:
     command: ["flask", "db", "upgrade"]
   
   web:
-    image: node:22-alpine
+    image: node:25-alpine
     profiles: ["tools"]
     logging: *logging
     working_dir: /app
@@ -127,7 +127,7 @@ services:
     # It runs as a user no account on the server has, with no extra powers, sees the source
     # read-only, and skips dependency install scripts, so a bad package can't change Athena's
     # files. The built pages come back as a tar stream on stdout (audit finding L-8).
-    image: node:22-alpine
+    image: node:25-alpine
     profiles: ["tools"]
     logging: *logging
     user: "10002:10002"
