@@ -6,3 +6,27 @@ Type=oneshot
 Environment=ATHENA_DIR=@INSTALL_DIR@
 ExecStart=/usr/local/sbin/athena-agent health
 TimeoutStartSec=2min
+
+# Sandbox. This runs every minute and only reads facts about the server
+# (/proc, Docker's container list, the backup folder) and writes one folder, so it gets no
+# root powers, a read-only view of the system, and no network.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/athena/agent/out
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

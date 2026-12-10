@@ -55,6 +55,10 @@
 - Security: Logged database errors no longer include patron details, and each container keeps at most 50 MB of logs
 - Security: The server agent now reads each request file in a way that can't be raced
 - Security: Fixed an issue where the web build runs npm install scripts as root
+- Security: Dependabot now opens weekly update PRs, with a 7 day wait on new versions and no automatic PostgreSQL major updates
+- Security: The server health check runs in a locked down sandbox, and the USB backup in a lighter sandbox
+- Security: HSTS raised to one year
+- Security: Release workflow's checkout action is now pinned to a commit
 - Fixed an issue where the value of RETENTION_DAYS in the .env was not being used
 - Fixed an issue where large IDs, integers, and dates are handled properly 
 - Backups now include Athena's certificate authority from /etc/athena/ca. Backups from older versions restore everything except their old certificate authority

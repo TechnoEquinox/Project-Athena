@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Connor Bailey
+
+# Dependabot opens pull requests to keep Athena's dependencies current.
+# Each one runs the full CI checks before it can be merged. Security fixes still arrive as
+# soon as they're published; the cooldown only delays routine updates, so a newly published
+# version that turns out to be malicious is usually caught by others before it reaches Athena.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /api
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      python-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      web-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker          # api/Dockerfile (python)
+    directory: /api
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker-compose  # docker-compose.yml (postgres, caddy, node)
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new PostgreSQL major version can't open the old one's data without a migration
+      # (pg_upgrade or dump and restore), so that upgrade is planned by hand, never merged from a PR.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
