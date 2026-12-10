@@ -16,7 +16,7 @@ Flask-Migrate==4.1.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.2.0
 cffi==2.1.1
-cryptography==50.0.2
+cryptography==51.0.0
 pycparser==3.12
 PyOTP==2.12.4
 tzdata==2026.6
