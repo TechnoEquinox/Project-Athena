@@ -66,3 +66,10 @@
 - Every pull request now runs the full test suites and security scans in GitHub Actions, and must pass them before it can be merged
 - Sending a test email shows why it failed again, instead of a generic message (false positive report from CodeQL)
 - Removed unnecessary pycache files from the project repo
+
+## v0.9.0
+- Security: The email editor now only accepts bold, italic, underline, and links. This mitigates the Quill HTML export cross-site scripting issue (CVE-2025-15056 / GHSA-v3m3-f69x-jf25), which has no fixed Quill release yet
+- The client page now has an "Upcoming appointments" section showing each appointment's date and time, location, Digital Navigator, and notes, with a "Book appointment" button that uses the same booking form as the calendar. It shows the same appointments as the calendar, so booking or deleting on either page shows up on the other
+- The Devices section on the client page now sits below Appointments
+- Appointments can now be given a location when they are booked, chosen from the locations set up on the Admin page. Appointments booked before this release have no location
+- Clarified the sections of the client view with more precise headings
