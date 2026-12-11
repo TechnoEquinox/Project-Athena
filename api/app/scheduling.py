@@ -20,7 +20,7 @@ from .auth.middleware import roles_required
 from .clients import _get_client, _int_arg
 from .extensions import db
 from .models import (
-    AvailabilityWindow, Booking, Client, Tech, TechAvailability, TimeOff, TimeOffTech, BOOKING_STATUSES,
+    AvailabilityWindow, Booking, Client, Location, Tech, TechAvailability, TimeOff, TimeOffTech, BOOKING_STATUSES,
 )
 from .scheduling_slots import Busy, Window, generate_slots, week_index, windows_problem
 from .validation import ValidationError, _int, _timestamp, clean_notes
@@ -97,6 +97,10 @@ def _availability_json(tech: Tech, s: TechAvailability | None) -> dict:
         ] if s else [],
     }
 
+def _location_json(b: Booking) -> dict | None:
+    """Where the booked appointment is taking place. Older bookings before locations were added will have no location."""
+    loc = db.session.get(Location, b.location_id) if b.location_id else None
+    return {"location_id": loc.location_id, "name": loc.name} if loc else None
 
 def _booking_json(b: Booking, client: Client, tech: Tech, *, contact: bool = False) -> dict:
     data = {
@@ -106,6 +110,7 @@ def _booking_json(b: Booking, client: Client, tech: Tech, *, contact: bool = Fal
         "status": b.status,
         "client": {"client_id": client.client_id, "first_name": client.first_name, "last_name": client.last_name},
         "tech": {"tech_id": tech.tech_id, "first_name": tech.first_name, "last_name": tech.last_name},
+        "location": _location_json(b),
     }
     if contact:
         # Read live from the client so the booking never holds a stale copy.
@@ -374,6 +379,23 @@ def list_bookings():
         stmt = stmt.where(Booking.tech_id == tech_id)
     return jsonify(bookings=[_booking_json(b, c, t) for b, c, t in db.session.execute(stmt)])
 
+@bp.get("/clients/<int:client_id>/bookings")
+@roles_required(*READERS)
+def list_client_bookings(client_id):
+    """One client's upcoming appointments, soonest first, for the client page. Only booked
+    (scheduled) appointments that have not ended yet; deleted and cancelled ones never appear.
+    It reads the same rows as the calendar, so the two always agree."""
+    client = _get_client(client_id)
+    if client is None:
+        return _not_found()
+    stmt = (
+        select(Booking, Tech)
+        .join(Tech, Tech.tech_id == Booking.tech_id)
+        .where(Booking.client_id == client_id, Booking.deleted_at.is_(None),
+               Booking.status == "scheduled", Booking.ends_at > clock.now())
+        .order_by(Booking.starts_at, Booking.booking_id)
+    )
+    return jsonify(bookings=[_booking_json(b, client, t, contact=True) for b, t in db.session.execute(stmt)])
 
 @bp.get("/bookings/<int:booking_id>")
 @roles_required(*READERS)
@@ -399,12 +421,13 @@ def _clean_booking(data: dict, *, partial: bool) -> dict:
     cleaners = {
         "client_id": lambda v: _int(v, "client_id"),
         "tech_id": lambda v: _int(v, "tech_id"),
+        "location_id": lambda v: _int(v, "location_id"),
         "starts_at": _timestamp,
         "notes": clean_notes,
         "status": _status,
     }
     for key in data:
-        if key not in cleaners or (partial and key in ("client_id", "tech_id")):
+        if key not in cleaners or (partial and key in ("client_id", "tech_id", "location_id")):
             raise ValidationError(str(key), "Unknown field.")
     out = {k: cleaners[k](v) for k, v in data.items()}
     if not partial:
@@ -429,6 +452,10 @@ def create_booking():
     client = _get_client(fields["client_id"])
     if client is None:
         return _invalid("client_id", "No such client.")
+    if "location_id" in fields:
+        loc = db.session.get(Location, fields["location_id"])
+        if loc is None or not loc.is_active:
+            return _invalid("location_id", "No such active location.")
     tech, error = _tech_for_write(fields.get("tech_id"))
     if error:
         return error
@@ -439,6 +466,7 @@ def create_booking():
     booking = Booking(
         client_id=client.client_id, tech_id=tech.tech_id, starts_at=fields["starts_at"],
         ends_at=fields["starts_at"] + timedelta(minutes=s.appointment_minutes), notes=fields.get("notes"),
+        location_id=fields.get("location_id"),
     )
     db.session.add(booking)
     try:
@@ -446,7 +474,9 @@ def create_booking():
     except Exception:   # the partial unique index: someone booked this slot a moment ago
         db.session.rollback()
         return jsonify(error="slot_unavailable", message="That time is no longer available."), 409
-    names = ["client_id", "starts_at", "tech_id"] + (["notes"] if booking.notes else [])
+    names = ["client_id", "starts_at", "tech_id"] + (["location_id"] if booking.location_id else []) + (
+        ["notes"] if booking.notes else []
+    )
     _audit("booking_created", booking, names)
     email_queue.on_booking_created(booking)
     db.session.commit()

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrf } from './api'
 import {
-  createBooking, deleteBooking, getBooking, listAvailability, listBookings, listNavigators,
+  createBooking, deleteBooking, getBooking, listAvailability, listBookings, listClientBookings, listNavigators,
   listSlots, saveAvailability, updateBooking, createTimeOff, deleteTimeOff, listTimeOff, updateTimeOff,
 } from './schedulingApi'
 
@@ -21,6 +21,18 @@ const url = () => fetchMock.mock.calls[0][0]
 const options = () => fetchMock.mock.calls[0][1]
 
 describe('scheduling API', () => {
+  it("lists one client's upcoming bookings", async () => {
+    fetchMock.mockReturnValue(reply(200, { bookings: [{ booking_id: 4 }] }))
+    expect(await listClientBookings(12)).toEqual([{ booking_id: 4 }])
+    expect(url()).toBe('/api/scheduling/clients/12/bookings')
+  })
+  
+  it('sends the chosen location when booking', async () => {
+    fetchMock.mockReturnValue(reply(201, { booking: { booking_id: 5 } }))
+    await createBooking({ client_id: 1, starts_at: '2030-01-07T14:00:00Z', location_id: 3 })
+    expect(JSON.parse(options().body)).toEqual({ client_id: 1, starts_at: '2030-01-07T14:00:00Z', location_id: 3 })
+  })
+
   it('lists and saves availability', async () => {
     fetchMock.mockReturnValue(reply(200, { availability: [{ tech_id: 1 }] }))
     expect(await listAvailability()).toEqual([{ tech_id: 1 }])

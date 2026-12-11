@@ -16,8 +16,12 @@ import { deleteClient, getClient, removeDevice } from '../clientsApi.js'
 import { formatDate, formatPhone } from '../lib/forms.js'
 import { useAuth } from '../stores/auth.js'
 import AppointmentFormDialog from '../components/AppointmentFormDialog.vue'
+import BookingDetailDialog from '../components/BookingDetailDialog.vue'
+import BookingDialog from '../components/BookingDialog.vue'
 import { listAppointments } from '../appointmentsApi'
 import { clientLabel, formatDateTime } from '../lib/appointments'
+import { listClientBookings, listNavigators } from '../schedulingApi'
+import { formatBookingTime, logPrefill, navigatorName } from '../lib/scheduling'
 import Tag from 'primevue/tag'
 import CallFormDialog from '../components/CallFormDialog.vue'
 import { listCalls } from '../callsApi'
@@ -41,6 +45,47 @@ const confirm = ref({ open: false, kind: '', device: null, busy: false, error: '
 const appointments = ref([])
 const appointmentTotal = ref(0)
 const showAppointment = ref(false)
+const logDefaults = ref(null)   // set when a completed booking is being logged, to fill in the form
+
+// Upcoming appointments are the calendar's bookings for this client: the same rows, so a booking
+// made or deleted on either page shows up (or goes away) on the other.
+const upcoming = ref([])
+const navigators = ref([])
+const showBooking = ref(false)
+const detail = ref({ open: false, id: null })
+
+async function loadUpcoming() {
+  try {
+    upcoming.value = await listClientBookings(props.id)
+  } catch {
+    upcoming.value = []
+  }
+}
+
+async function openBooking() {
+  if (!navigators.value.length) {
+    try {
+      navigators.value = await listNavigators()
+    } catch {
+      navigators.value = []
+    }
+  }
+  showBooking.value = true
+}
+
+function openLog() {
+  logDefaults.value = null
+  showAppointment.value = true
+}
+
+function logFromBooking(booking) {
+  logDefaults.value = logPrefill(booking)
+  showAppointment.value = true
+}
+
+async function afterLogged() {
+  await Promise.all([loadAppointments(), loadUpcoming()])
+}
 
 async function loadAppointments() {
   try {
@@ -74,6 +119,7 @@ async function load() {
   error.value = ''
   notFound.value = false
   try {
+    loadUpcoming()
     loadAppointments()
     loadCalls()
     client.value = await getClient(props.id)
@@ -155,25 +201,30 @@ async function runConfirm() {
     </Card>
 
     <div class="toolbar">
-      <h3 class="grow">Devices</h3>
-      <Button v-if="auth.canWrite" label="Add device" size="small" @click="openAddDevice" />
+      <h3 class="grow">Upcoming appointments</h3>
+      <Button v-if="auth.canWrite" label="Book appointment" size="small" @click="openBooking" />
     </div>
-    <DataTable :value="client.devices" data-key="device_id">
-      <Column field="device_type" header="Type" />
-      <Column field="description" header="Description" />
-      <Column v-if="auth.canWrite" header="" style="width: 11rem">
+    <DataTable :value="upcoming" data-key="booking_id">
+      <Column header="When">
         <template #body="{ data }">
-          <div class="row">
-            <Button label="Edit" size="small" text @click="openEditDevice(data)" />
-            <Button label="Remove" size="small" text severity="danger" @click="askRemoveDevice(data)" />
-          </div>
+          <Button :label="formatBookingTime(data.starts_at)" link size="small" @click="detail = { open: true, id: data.booking_id }" />
         </template>
       </Column>
-      <template #empty>No devices recorded.</template>
+      <Column header="Where">
+        <template #body="{ data }">{{ data.location?.name ?? '—' }}</template>
+      </Column>
+      <Column header="Navigator">
+        <template #body="{ data }">{{ navigatorName(data.tech) }}</template>
+      </Column>
+      <Column header="Notes">
+        <template #body="{ data }"><span class="notes">{{ data.notes || '—' }}</span></template>
+      </Column>
+      <template #empty>No upcoming appointments.</template>
     </DataTable>
+
     <div class="toolbar sectop">
-      <h3 class="grow">Appointments</h3>
-      <Button v-if="auth.canWrite" label="Log appointment" size="small" @click="showAppointment = true" />
+      <h3 class="grow">Completed Appointments</h3>
+      <Button v-if="auth.canWrite" label="Log appointment" size="small" @click="openLog" />
     </div>
     <DataTable :value="appointments" data-key="appointment_id">
       <Column header="When">
@@ -197,6 +248,24 @@ async function runConfirm() {
     <p v-if="appointmentTotal > appointments.length" class="muted">
       Showing the latest {{ appointments.length }} of {{ appointmentTotal }}.
     </p>
+
+    <div class="toolbar sectop">
+      <h3 class="grow">Devices</h3>
+      <Button v-if="auth.canWrite" label="Add device" size="small" @click="openAddDevice" />
+    </div>
+    <DataTable :value="client.devices" data-key="device_id">
+      <Column field="device_type" header="Type" />
+      <Column field="description" header="Description" />
+      <Column v-if="auth.canWrite" header="" style="width: 11rem">
+        <template #body="{ data }">
+          <div class="row">
+            <Button label="Edit" size="small" text @click="openEditDevice(data)" />
+            <Button label="Remove" size="small" text severity="danger" @click="askRemoveDevice(data)" />
+          </div>
+        </template>
+      </Column>
+      <template #empty>No devices recorded.</template>
+    </DataTable>
 
     <div class="toolbar sectop">
       <h3 class="grow">Calls</h3>
@@ -252,7 +321,21 @@ async function runConfirm() {
     <AppointmentFormDialog
       v-model:visible="showAppointment"
       :client="{ client_id: client.client_id, label: clientLabel(client) }"
-      @saved="loadAppointments"
+      :initial-when="logDefaults?.when ?? null"
+      :default-tech-id="logDefaults?.techId ?? null"
+      @saved="afterLogged"
+    />
+    <BookingDialog
+      v-model:visible="showBooking"
+      :navigators="navigators"
+      :client="{ client_id: client.client_id, label: clientLabel(client) }"
+      @saved="loadUpcoming"
+    />
+    <BookingDetailDialog
+      v-model:visible="detail.open"
+      :booking-id="detail.id"
+      @changed="loadUpcoming"
+      @log="logFromBooking"
     />
     <CallFormDialog
       v-model:visible="showCall"

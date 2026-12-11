@@ -14,7 +14,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import {
   getEmailSettings, listEmailTemplates, resetEmailTemplate, saveEmailSettings, saveEmailTemplate, sendTestEmail,
 } from '../emailApi.js'
-import { adminErrorMessage } from '../lib/admin'
+import { EMAIL_EDITOR_FORMATS } from '../lib/emailEditor'
 
 const loading = ref(true)
 const error = ref('')
@@ -213,7 +213,10 @@ onMounted(async () => {
         <label for="email-subject">Subject</label>
         <InputText id="email-subject" v-model="draft.subject" maxlength="200" fluid />
         <label>Message</label>
-        <Editor :key="`${kind}-${version}`" v-model="draft.body_html" editor-style="height: 16rem" @load="onEditorLoad">
+        <Editor
+          :key="`${kind}-${version}`" v-model="draft.body_html" :formats="EMAIL_EDITOR_FORMATS"
+          editor-style="height: 16rem" @load="onEditorLoad"
+        >
           <template #toolbar>
             <span class="ql-formats">
               <button type="button" class="ql-bold" aria-label="Bold"></button>
