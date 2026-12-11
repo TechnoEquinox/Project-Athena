@@ -13,6 +13,7 @@ import SlotPicker from './SlotPicker.vue'
 import { getClient } from '../clientsApi'
 import { createBooking } from '../schedulingApi'
 import { contactRows, navigatorName, schedulingErrorMessage } from '../lib/scheduling'
+import { listLocations } from '../locationsApi'
 import { useAuth } from '../stores/auth'
 
 const props = defineProps({
@@ -29,6 +30,8 @@ const isNavigator = computed(() => auth.user?.role === 'navigator')
 const picked = ref(null)
 const contact = ref(null)
 const techId = ref(null)
+const locationId = ref(null)
+const locations = ref([])
 const startsAt = ref(null)
 const notes = ref('')
 const busy = ref(false)
@@ -41,10 +44,22 @@ watch(visible, (open) => {
   picked.value = null
   contact.value = null
   startsAt.value = null
+  locationId.value = null
   notes.value = ''
   error.value = ''
   techId.value = isNavigator.value ? auth.user.tech_id : props.initialTechId
+  loadLocations()
 })
+
+// The locations an admin has set up under Admin > Locations
+async function loadLocations() {
+  try {
+    locations.value = await listLocations()
+    if (locations.value.length === 1) locationId.value = locations.value[0].locationId
+  } catch (err) {
+    error.value = schedulingErrorMessage(err)
+  }
+}
 
 // Pull the client's email, phone and language as soon as they are picked.
 async function onPicked(item) {
@@ -56,13 +71,17 @@ async function onPicked(item) {
   }
 }
 
-const ready = computed(() => picked.value?.client_id && techId.value && startsAt.value)
+// A location is needed whenever the library has set any up; with none to pick from, the booking goes ahead without one.
+const ready = computed(
+  () => picked.value?.client_id && techId.value && startsAt.value && (!locations.value.length || locationId.value),
+)
 
 async function save() {
   busy.value = true
   error.value = ''
   try {
     const body = { client_id: picked.value.client_id, starts_at: startsAt.value }
+    if (locationId.value) body.location_id = locationId.value
     if (notes.value.trim()) body.notes = notes.value.trim()
     if (!isNavigator.value) body.tech_id = techId.value
     await createBooking(body)
@@ -98,6 +117,17 @@ async function save() {
       />
     </div>
     <SlotPicker v-model="startsAt" :tech-id="techId" :initial-date="initialDate" />
+
+    <div class="field">
+      <label for="book-location">Location</label>
+      <Select
+        v-model="locationId" input-id="book-location" :options="locations" option-label="name"
+        option-value="location_id" placeholder="Pick a location" :disabled="!locations.length" fluid
+      />
+      <small v-if="!locations.length" class="muted">
+        No locations are set up yet. An admin must set this up under Admin > Locations.
+      </small>
+    </div>
 
     <div class="field">
       <label for="book-notes">Notes (optional)</label>

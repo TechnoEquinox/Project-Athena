@@ -268,6 +268,7 @@ class Booking(SoftDeleteMixin, db.Model):
     booking_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("client.client_id", ondelete="CASCADE"), index=True)
     tech_id: Mapped[int] = mapped_column(ForeignKey("tech.tech_id"), index=True)
+    location_id: Mapped[int | None] = mapped_column(ForeignKey("location.location_id"), index=True)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(Text, server_default=text("'scheduled'"))

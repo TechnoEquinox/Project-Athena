@@ -21,6 +21,12 @@ const url = () => fetchMock.mock.calls[0][0]
 const options = () => fetchMock.mock.calls[0][1]
 
 describe('scheduling API', () => {
+  it('sends the chosen location when booking', async () => {
+    fetchMock.mockReturnValue(reply(201, { booking: { booking_id: 5 } }))
+    await createBooking({ client_id: 1, starts_at: '2030-01-07T14:00:00Z', location_id: 3 })
+    expect(JSON.parse(options().body)).toEqual({ client_id: 1, starts_at: '2030-01-07T14:00:00Z', location_id: 3 })
+  })
+  
   it('lists and saves availability', async () => {
     fetchMock.mockReturnValue(reply(200, { availability: [{ tech_id: 1 }] }))
     expect(await listAvailability()).toEqual([{ tech_id: 1 }])

@@ -93,7 +93,10 @@ const remove = () => run(async () => {
         </router-link>
         <Tag :value="STATUS_LABELS[booking.status]" :severity="isScheduled ? 'info' : 'secondary'" />
       </h3>
-      <p>{{ formatBookingTime(booking.starts_at) }} with {{ navigatorName(booking.tech) }}</p>
+      <p>
+        {{ formatBookingTime(booking.starts_at) }} with {{ navigatorName(booking.tech) }}
+        <template v-if="booking.location">at {{ booking.location.name }}</template>
+      </p>
       <dl class="contact">
         <template v-for="row in rows" :key="row.label">
           <dt>{{ row.label }}</dt>

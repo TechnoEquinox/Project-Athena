@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from app.extensions import db
-from app.models import AuditLog, Booking, Client, Tech, TechAvailability
+from app.models import AuditLog, Booking, Client, Location, Tech, TechAvailability
 from tests.test_appointments import api, login_as
 
 BASE = "/api/scheduling"
@@ -436,3 +436,51 @@ def test_bookings_follow_the_alternating_weeks(client, admin, s):
     week2 = date(2030, 1, 14)
     assert book(client, admin.csrf, at(9, day=week2), s.ada, s.pat).status_code == 409     # morning is a Week 1 time
     assert book(client, admin.csrf, at(13, day=week2), s.ada, s.pat).status_code == 201
+
+# ---------- where a booking happens ----------
+
+@pytest.fixture
+def places(app):
+    with app.app_context():
+        main = Location(name="Main Library", name_key="main library")
+        closed = Location(name="Old Branch", name_key="old branch", is_active=False)
+        db.session.add_all([main, closed])
+        db.session.commit()
+        return SimpleNamespace(main=main.location_id, closed=closed.location_id)
+
+
+def test_a_booking_can_name_its_location(client, admin, s, configured, places):
+    b = book(client, admin.csrf, at(9), s.ada, s.pat, location_id=places.main).get_json()["booking"]
+    assert b["location"] == {"location_id": places.main, "name": "Main Library"}
+    got = api(client, admin.csrf, "GET", f"{BASE}/bookings/{b['booking_id']}").get_json()["booking"]
+    assert got["location"] == b["location"]
+
+
+def test_the_location_is_optional(client, admin, s, configured):
+    assert book(client, admin.csrf, at(9), s.ada, s.pat).get_json()["booking"]["location"] is None
+
+
+def test_the_calendar_feed_carries_the_location(client, admin, s, configured, places):
+    book(client, admin.csrf, at(9), s.ada, s.pat, location_id=places.main)
+    [item] = api(client, admin.csrf, "GET", feed(at(0), at(0, day=MONDAY + timedelta(days=1)))).get_json()["bookings"]
+    assert item["location"]["name"] == "Main Library"
+
+
+@pytest.mark.parametrize("bad", ["missing", "removed", "text", True])
+def test_only_active_locations_can_be_chosen(client, admin, s, configured, places, bad):
+    value = {"missing": 99999, "removed": places.closed, "text": "1", True: True}[bad]
+    resp = book(client, admin.csrf, at(9), s.ada, s.pat, location_id=value)
+    assert resp.status_code == 400 and resp.get_json()["field"] == "location_id"
+    assert book(client, admin.csrf, at(9), s.ada, s.pat).status_code == 201   # nothing was booked by the bad try
+
+
+def test_the_location_cannot_be_changed_by_update(client, admin, s, configured, places):
+    bid = book(client, admin.csrf, at(9), s.ada, s.pat).get_json()["booking"]["booking_id"]
+    assert api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"location_id": places.main}).status_code == 400
+
+
+def test_booking_audit_names_the_location_field_only(app, client, admin, s, configured, places):
+    book(client, admin.csrf, at(9), s.ada, s.pat, location_id=places.main)
+    with app.app_context():
+        row = db.session.scalars(select(AuditLog).where(AuditLog.action == "booking_created")).one()
+        assert "location_id" in row.detail["fields"] and "Main Library" not in str(row.detail)
