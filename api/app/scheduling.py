@@ -379,6 +379,23 @@ def list_bookings():
         stmt = stmt.where(Booking.tech_id == tech_id)
     return jsonify(bookings=[_booking_json(b, c, t) for b, c, t in db.session.execute(stmt)])
 
+@bp.get("/clients/<int:client_id>/bookings")
+@roles_required(*READERS)
+def list_client_bookings(client_id):
+    """One client's upcoming appointments, soonest first, for the client page. Only booked
+    (scheduled) appointments that have not ended yet; deleted and cancelled ones never appear.
+    It reads the same rows as the calendar, so the two always agree."""
+    client = _get_client(client_id)
+    if client is None:
+        return _not_found()
+    stmt = (
+        select(Booking, Tech)
+        .join(Tech, Tech.tech_id == Booking.tech_id)
+        .where(Booking.client_id == client_id, Booking.deleted_at.is_(None),
+               Booking.status == "scheduled", Booking.ends_at > clock.now())
+        .order_by(Booking.starts_at, Booking.booking_id)
+    )
+    return jsonify(bookings=[_booking_json(b, client, t, contact=True) for b, t in db.session.execute(stmt)])
 
 @bp.get("/bookings/<int:booking_id>")
 @roles_required(*READERS)

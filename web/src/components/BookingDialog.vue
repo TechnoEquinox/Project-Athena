@@ -20,6 +20,7 @@ const props = defineProps({
   navigators: { type: Array, default: () => [] },
   initialDate: { type: Date, default: null },
   initialTechId: { type: Number, default: null },
+  client: { type: Object, default: null },
 })
 const emit = defineEmits(['saved'])
 const visible = defineModel('visible', { type: Boolean, default: false })
@@ -48,6 +49,10 @@ watch(visible, (open) => {
   notes.value = ''
   error.value = ''
   techId.value = isNavigator.value ? auth.user.tech_id : props.initialTechId
+  if (props.client) {
+    picked.value = props.client
+    onPicked(props.client)
+  }
   loadLocations()
 })
 
@@ -98,9 +103,12 @@ async function save() {
 <template>
   <Dialog v-model:visible="visible" modal header="Book an appointment" :style="{ width: '30rem' }">
     <div class="field">
-      <label for="ap-client">Client</label>
-      <ClientPicker v-model="picked" @picked="onPicked" />
-      <small class="muted">Only existing clients can be booked.</small>
+      <label :for="client ? undefined : 'ap-client'">Client</label>
+      <strong v-if="client">{{ client.label }}</strong>
+      <template v-else>
+        <ClientPicker v-model="picked" @picked="onPicked" />
+        <small class="muted">Only existing clients can book an appointment.</small>
+      </template>
     </div>
     <dl v-if="contact" class="contact">
       <template v-for="row in contact" :key="row.label">

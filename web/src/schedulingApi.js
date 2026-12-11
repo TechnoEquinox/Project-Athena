@@ -30,6 +30,11 @@ export async function listBookings({ from, to, techId = null }) {
   return (await api.get(`${BASE}/bookings?${params.join('&')}`)).bookings
 }
 
+/** One client's upcoming booked appointments, soonest first (the client page). */
+export async function listClientBookings(clientId) {
+  return (await api.get(`${BASE}/clients/${clientId}/bookings`)).bookings
+}
+
 export async function getBooking(id) {
   return (await api.get(`${BASE}/bookings/${id}`)).booking
 }

@@ -484,3 +484,50 @@ def test_booking_audit_names_the_location_field_only(app, client, admin, s, conf
     with app.app_context():
         row = db.session.scalars(select(AuditLog).where(AuditLog.action == "booking_created")).one()
         assert "location_id" in row.detail["fields"] and "Main Library" not in str(row.detail)
+
+# ---------- a client's upcoming appointments ----------
+
+def upcoming(client, token, client_id):
+    return api(client, token, "GET", f"{BASE}/clients/{client_id}/bookings")
+
+def test_a_clients_upcoming_appointments_are_soonest_first_with_notes_and_place(client, admin, s, configured, places):
+    book(client, admin.csrf, at(10), s.ada, s.pat, notes="Later")
+    book(client, admin.csrf, at(9), s.ada, s.sam, location_id=places.main, notes="First")
+    book(client, admin.csrf, at(9), s.bare, s.pat)   # someone else's
+    rows = upcoming(client, admin.csrf, s.ada).get_json()["bookings"]
+    assert [r["notes"] for r in rows] == ["First", "Later"]
+    assert rows[0]["tech"]["tech_id"] == s.sam and rows[0]["location"]["name"] == "Main Library"
+    assert rows[1]["location"] is None
+    assert {r["client"]["client_id"] for r in rows} == {s.ada}
+
+def test_only_booked_appointments_that_have_not_ended_are_upcoming(app, client, admin, s, configured):
+    live = book(client, admin.csrf, at(9), s.ada, s.pat).get_json()["booking"]["booking_id"]
+    for status, hour in (("cancelled", 10), ("completed", 10.5), ("no_show", 11)):
+        bid = book(client, admin.csrf, at(int(hour), int(hour % 1 * 60)), s.ada, s.pat).get_json()["booking"]["booking_id"]
+        api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": status})
+    with app.app_context():
+        past = datetime.now(timezone.utc) - timedelta(days=2)
+        db.session.add(Booking(client_id=s.ada, tech_id=s.pat, starts_at=past, ends_at=past + timedelta(minutes=30)))
+        db.session.commit()
+    assert [r["booking_id"] for r in upcoming(client, admin.csrf, s.ada).get_json()["bookings"]] == [live]
+
+def test_deleting_from_the_calendar_removes_it_from_the_client_and_back(client, admin, s, configured):
+    bid = book(client, admin.csrf, at(9), s.ada, s.pat).get_json()["booking"]["booking_id"]
+    assert len(upcoming(client, admin.csrf, s.ada).get_json()["bookings"]) == 1
+    api(client, admin.csrf, "DELETE", f"{BASE}/bookings/{bid}")
+    assert upcoming(client, admin.csrf, s.ada).get_json()["bookings"] == []
+    # And a booking made for the client shows on the calendar feed too.
+    book(client, admin.csrf, at(9), s.ada, s.pat)
+    assert len(api(client, admin.csrf, "GET", feed(at(0), at(0, day=MONDAY + timedelta(days=1)))).get_json()["bookings"]) == 1
+
+def test_upcoming_for_a_missing_or_deleted_client_is_404(client, admin, s, configured):
+    assert upcoming(client, admin.csrf, 99999).status_code == 404
+    api(client, admin.csrf, "DELETE", f"/api/clients/{s.ada}")
+    assert upcoming(client, admin.csrf, s.ada).status_code == 404
+
+def test_a_manager_can_read_a_clients_upcoming_appointments(app, client, s, configured):
+    login_as(app, client, "manager")
+    assert client.get(f"{BASE}/clients/{s.ada}/bookings").status_code == 200
+
+def test_upcoming_needs_a_login(client, s):
+    assert client.get(f"{BASE}/clients/{s.ada}/bookings").status_code == 401
