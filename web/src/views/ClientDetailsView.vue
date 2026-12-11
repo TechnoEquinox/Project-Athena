@@ -223,7 +223,7 @@ async function runConfirm() {
     </DataTable>
 
     <div class="toolbar sectop">
-      <h3 class="grow">Appointments</h3>
+      <h3 class="grow">Completed Appointments</h3>
       <Button v-if="auth.canWrite" label="Log appointment" size="small" @click="openLog" />
     </div>
     <DataTable :value="appointments" data-key="appointment_id">
