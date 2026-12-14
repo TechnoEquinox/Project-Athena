@@ -103,7 +103,7 @@ You will be asked for a password (12+ characters are required). Anything you typ
 
 Athena uses HTTPS with its **own private certificate**, so staff browsers show a warning until they trust it. The installer saves the certificate in your home folder on the server as **`athena-root-ca.crt`**. You can always re-create the certificate and see its fingerprint by running `athena cert`.
 
-The certificate is named **Athena CA for** followed by your server's address. It is limited to that one address: even if someone copied it from the server, staff computers would refuse it for any other website. If the server's address ever changes, run `sudo ./install.sh` again, and install the new certificate on staff computers.
+The certificate is named **Athena CA for** followed by your server's address. It is limited to that one address: even if someone copied it from the server, staff computers would refuse it for any other website. If the server's address ever changes, first navigate run `cd /opt/athena` to change to the project's directory, and run `sudo nano .env`. Change the IP address under the `ATHENA_HOST=` line to the new IP address. Then `cd ~/Project-Athena/` and  run `sudo ./install.sh` again, and install the new certificate on staff computers.
 
 **To get the file off the server**, run this on the staff PC you wish to install the certificate on:
 
