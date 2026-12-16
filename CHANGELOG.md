@@ -73,3 +73,6 @@
 - The Devices section on the client page now sits below Appointments
 - Appointments can now be given a location when they are booked, chosen from the locations set up on the Admin page. Appointments booked before this release have no location
 - Clarified the sections of the client view with more precise headings
+
+## v0.9.1
+- Emails can now say where each appointment is. The new {appointment_location} placeholder is filled with the location the appointment was booked at. The old {library_location} placeholder is now {library_address} (the "Where appointments happen" box on the Email tab is now "Library address"), and the default emails end with it. Templates you already customized are updated automatically; check that the Email tab's address box holds your library's address

@@ -24,7 +24,7 @@ const notice = ref('')
 
 const smtp = ref({ configured: false })
 const queue = ref({ pending: 0, sent: 0, failed: 0, last_failure: null })
-const form = reactive({ enabled: false, library_name: '', library_phone: '', library_location: '', reply_to: '' })
+const form = reactive({ enabled: false, library_name: '', library_phone: '', library_address: '', reply_to: '' })
 const savingSettings = ref(false)
 
 function applySettings(data) {
@@ -180,14 +180,15 @@ onMounted(async () => {
       <InputText id="email-name" v-model="form.library_name" maxlength="200" fluid />
       <label for="email-phone">Phone number clients can call</label>
       <InputText id="email-phone" v-model="form.library_phone" maxlength="200" fluid />
-      <label for="email-location">Where appointments happen</label>
-      <InputText id="email-location" v-model="form.library_location" maxlength="200" fluid />
+      <label for="email-address">Library address</label>
+      <InputText id="email-address" v-model="form.library_address" maxlength="200" fluid />
       <label for="email-reply">Reply-to address (optional)</label>
       <InputText id="email-reply" v-model="form.reply_to" maxlength="200" fluid />
       <p class="muted">
         Emails say they come from your library name. Athena does not read replies, so a reply-to address sends any
         replies to a mailbox your staff do read. These fill the {library_name}, {library_phone} and
-        {library_location} placeholders below.
+        {library_address} placeholders below. The location of each appointment comes from the booking
+        itself and fills {appointment_location}.
       </p>
       <div class="row">
         <Button type="submit" label="Save settings" :loading="savingSettings" />

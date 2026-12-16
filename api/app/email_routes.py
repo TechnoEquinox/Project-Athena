@@ -52,7 +52,7 @@ def _text(data: dict, key: str) -> str:
 def _settings_json(row) -> dict:
     return {
         "enabled": row.enabled, "library_name": row.library_name, "library_phone": row.library_phone,
-        "library_location": row.library_location, "reply_to": row.reply_to or "",
+        "library_address": row.library_address, "reply_to": row.reply_to or "",
     }
 
 
@@ -102,16 +102,16 @@ def put_email_settings():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return _bad_request()
-    unknown = set(data) - {"enabled", "library_name", "library_phone", "library_location", "reply_to"}
+    unknown = set(data) - {"enabled", "library_name", "library_phone", "library_address", "reply_to"}
     if unknown:
         return _invalid(sorted(unknown)[0], "Unknown field.")
     values = {}
-    for key in ("library_name", "library_phone", "library_location", "reply_to"):
+    for key in ("library_name", "library_phone", "library_address", "reply_to"):
         try:
             values[key] = _text(data, key)
         except ValueError:
             return _invalid(key, "Invalid value.")
-    name, phone, location, reply_to = (values[k] for k in ("library_name", "library_phone", "library_location", "reply_to"))
+    name, phone, location, reply_to = (values[k] for k in ("library_name", "library_phone", "library_address", "reply_to"))
     enabled = data.get("enabled", False)
     if not isinstance(enabled, bool):
         return _invalid("enabled", "Must be true or false.")
@@ -125,10 +125,10 @@ def put_email_settings():
 
     row = get_settings()
     changed = [k for k, v in (("enabled", enabled), ("library_name", name), ("library_phone", phone),
-                              ("library_location", location), ("reply_to", reply_to or None))
+                              ("library_address", location), ("reply_to", reply_to or None))
                if getattr(row, k) != v]
     row.enabled, row.library_name, row.library_phone = enabled, name, phone
-    row.library_location, row.reply_to = location, reply_to or None
+    row.library_address, row.reply_to = location, reply_to or None
     row.updated_at = clock.now()
     if changed:
         audit.record("email_settings_updated", actor=g.user, target_type="email_settings", target_id=1,

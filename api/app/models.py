@@ -309,7 +309,7 @@ class EmailSettings(db.Model):
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     library_name: Mapped[str] = mapped_column(Text, server_default=text("''"))
     library_phone: Mapped[str] = mapped_column(Text, server_default=text("''"))
-    library_location: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    library_address: Mapped[str] = mapped_column(Text, server_default=text("''"))
     reply_to: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
