@@ -76,3 +76,9 @@
 
 ## v0.9.1
 - Emails can now say where each appointment is. The new {appointment_location} placeholder is filled with the location the appointment was booked at. The old {library_location} placeholder is now {library_address} (the "Where appointments happen" box on the Email tab is now "Library address"), and the default emails end with it. Templates you already customized are updated automatically; check that the Email tab's address box holds your library's address
+- Updated dependency *psycopg* from **3.3.9** to **3.3.10**
+- Updated dependency *psycopg-binary* from **3.3.9** to **3.3.10**
+- Updated dependency *sqlalchemy* from **2.1.9** to **2.1.10**
+- Updated dependency *cryptography* from **51.0.0** to **51.0.1**
+- Updated dependency *chart.js* from **4.6.2** to **4.6.3**
+- Updated dependency *vite* from **8.4.1** to **8.4.2**
