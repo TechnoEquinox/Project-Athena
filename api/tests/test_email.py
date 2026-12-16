@@ -13,7 +13,7 @@ from app.email_send import EmailError
 from app.extensions import db
 from app.models import AuditLog, Client, EmailQueue, EmailSettings, EmailTemplate
 from tests.test_appointments import api, login_as
-from tests.test_scheduling import BASE, MONDAY, admin, at, book, configured, s  # noqa: F401 (fixtures)
+from tests.test_scheduling import BASE, MONDAY, admin, at, book, configured, places, s  # noqa: F401 (fixtures)
 
 EMAIL = "/api/admin/email"
 
@@ -29,7 +29,7 @@ def on(app, smtp):
     """Emails switched on, as an admin would on the Email tab."""
     with app.app_context():
         db.session.add(EmailSettings(settings_id=1, enabled=True, library_name="Test Library",
-                                     library_phone="555-0100", library_location="Main desk"))
+                                     library_phone="555-0100", library_address="Main desk"))
         db.session.commit()
 
 
@@ -190,6 +190,18 @@ def test_the_address_is_read_from_the_client_when_sending(app, client, admin, s,
     assert "Ada" in sent[0]["text"] and "Pat Lee" in sent[0]["text"] and "Main desk" in sent[0]["text"]
     assert sent[0]["from_name"] == "Test Library"
 
+def test_the_email_names_the_location_the_appointment_was_booked_at(app, client, admin, s, configured, on, sent, places):
+    book(client, admin.csrf, at(9), s.ada, s.pat, location_id=places.main)
+    run_mailer(app)
+    assert "Where: Main Library" in sent[0]["text"]
+    assert sent[0]["text"].rstrip().endswith("Main desk")  # the library address closes the email
+
+
+def test_a_booking_without_a_location_falls_back_to_the_library_address(app, client, admin, s, configured, on, sent):
+    book(client, admin.csrf, at(9), s.ada, s.pat)
+    run_mailer(app)
+    assert "Where: Main desk" in sent[0]["text"]
+
 
 def test_a_client_without_an_email_is_skipped(app, client, admin, s, configured, on, sent):
     book(client, admin.csrf, at(9), s.bare, s.pat)
@@ -247,7 +259,7 @@ def test_settings_cannot_be_enabled_without_a_mail_server(client, admin):
 
 
 def test_settings_round_trip_and_audit(app, client, admin, smtp):
-    body = {"enabled": True, "library_name": " Test  Library ", "library_phone": "555", "library_location": "Desk",
+    body = {"enabled": True, "library_name": " Test  Library ", "library_phone": "555", "library_address": "Desk",
             "reply_to": "help@library.test"}
     got = api(client, admin.csrf, "PUT", EMAIL + "/settings", body).get_json()
     assert got["settings"]["library_name"] == "Test Library" and got["smtp"]["configured"] is True

@@ -1,4 +1,4 @@
-# Project-Athena (v0.9.0)
+# Project-Athena (v0.9.1)
 
 Project Athena is the open source CRM tooling for Connecticut Public Libraries in their work to provide Digital Navigation to their community. This tool allows staff in a libraries technology department to track unique clients across multiple appointments at different locations, and provide statistics, KPIs, and other useful metrics used for staffing, securing grants for future funding, and more. 
 
@@ -46,6 +46,8 @@ Project Athena is currently in a **development preview**. A full v1.0 release is
 ![Athena call log, showing calls with no action required, outgoing calls, needs calls, and more](docs/screenshots/example-call-log.png)
 
 ![Athena example of logging a call (inbound/outbound)](docs/screenshots/example-call-logging.png)
+
+![Athena calendar allowing digital navigators to book and view appointments](docs/screenshots/demo-calendar.png)
 
 ## What You Need
 

@@ -19,7 +19,7 @@ from .auth import clock
 from .email_content import DEFAULTS, booking_values, render
 from .email_send import EmailError, send_email, smtp_configured, valid_address
 from .extensions import db
-from .models import Booking, Client, EmailQueue, EmailSettings, EmailTemplate, Tech
+from .models import Booking, Client, EmailQueue, EmailSettings, EmailTemplate, Location, Tech
 
 REMINDER_LEAD = timedelta(hours=24)
 FOLLOWUP_DELAY = timedelta(hours=24)
@@ -40,7 +40,7 @@ def get_settings() -> EmailSettings:
     """The one settings row, created (not yet committed) if it does not exist."""
     row = db.session.get(EmailSettings, 1)
     if row is None:
-        row = EmailSettings(settings_id=1, enabled=False, library_name="", library_phone="", library_location="")
+        row = EmailSettings(settings_id=1, enabled=False, library_name="", library_phone="", library_address="")
         db.session.add(row)
         db.session.flush()
     return row
@@ -145,7 +145,8 @@ def _deliver(row: EmailQueue, now: datetime) -> None:
         return _finish(row, "skipped", "This email was switched off.")
 
     tech = db.session.get(Tech, booking.tech_id)
-    values = booking_values(booking, client, tech, settings, _tz(), row.old_starts_at)
+    location = db.session.get(Location, booking.location_id) if booking.location_id else None
+    values = booking_values(booking, client, tech, settings, _tz(), row.old_starts_at, location)
     subject_text, html_body, text_body = render(subject, body, values)
     try:
         send_email(

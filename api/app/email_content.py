@@ -29,7 +29,8 @@ PLACEHOLDERS = {
     "appointment_time": "The appointment time, like 2:30 PM",
     "library_name": "Your library's name (Email settings)",
     "library_phone": "Your contact phone number (Email settings)",
-    "library_location": "Where appointments happen (Email settings)",
+    "appointment_location": "The location the appointment was booked at",
+    "library_address": "Your library's address (Email settings)",
 }
 RESCHEDULED_ONLY = {
     "old_appointment_date": "The date the appointment was moved from",
@@ -40,8 +41,7 @@ RESCHEDULED_ONLY = {
 def placeholders_for(kind: str) -> dict[str, str]:
     return {**PLACEHOLDERS, **(RESCHEDULED_ONLY if kind == "rescheduled" else {})}
 
-
-SIGNATURE = "<p>Thank you,<br>{library_name}</p>"
+SIGNATURE = "<p>Thank you,<br>{library_name}<br>{library_address}</p>"
 
 DEFAULTS = {
     "confirmation": {
@@ -50,7 +50,7 @@ DEFAULTS = {
             "<p>Hello {client_first_name},</p>"
             "<p>Your appointment with {navigator_name} is confirmed for "
             "<strong>{appointment_date} at {appointment_time}</strong>.</p>"
-            "<p>Where: {library_location}</p>"
+            "<p>Where: {appointment_location}</p>"
             "<p>If you need to change or cancel it, please call us at {library_phone}.</p>" + SIGNATURE
         ),
     },
@@ -60,7 +60,7 @@ DEFAULTS = {
             "<p>Hello {client_first_name},</p>"
             "<p>This is a reminder about your appointment with {navigator_name} on "
             "<strong>{appointment_date} at {appointment_time}</strong>.</p>"
-            "<p>Where: {library_location}</p>"
+            "<p>Where: {appointment_location}</p>"
             "<p>If you can no longer make it, please call us at {library_phone}.</p>" + SIGNATURE
         ),
     },
@@ -79,7 +79,7 @@ DEFAULTS = {
             "<p>Hello {client_first_name},</p>"
             "<p>Your appointment with {navigator_name} has been moved from {old_appointment_date} at "
             "{old_appointment_time} to <strong>{appointment_date} at {appointment_time}</strong>.</p>"
-            "<p>Where: {library_location}</p>"
+            "<p>Where: {appointment_location}</p>"
             "<p>If this new time does not work for you, please call us at {library_phone}.</p>" + SIGNATURE
         ),
     },
@@ -182,16 +182,18 @@ def _time(dt: datetime, tz: ZoneInfo) -> str:
     return dt.astimezone(tz).strftime("%-I:%M %p")
 
 
-def booking_values(booking, client, tech, settings, tz: ZoneInfo, old_starts_at: datetime | None = None) -> dict[str, str]:
+def booking_values(booking, client, tech, settings, tz: ZoneInfo, old_starts_at: datetime | None = None, location=None) -> dict[str, str]:
     values = {
         "client_first_name": client.first_name,
         "client_last_name": client.last_name,
         "navigator_name": f"{tech.first_name} {tech.last_name}",
         "appointment_date": _date(booking.starts_at, tz),
         "appointment_time": _time(booking.starts_at, tz),
+        # Bookings made before locations existed (or by a library with none set up) fall back to the address.
+        "appointment_location": location.name if location else settings.library_address,
         "library_name": settings.library_name,
         "library_phone": settings.library_phone,
-        "library_location": settings.library_location,
+        "library_address": settings.library_address,
     }
     if old_starts_at is not None:
         values["old_appointment_date"] = _date(old_starts_at, tz)
@@ -211,7 +213,8 @@ def sample_values(settings, tz: ZoneInfo, now: datetime) -> dict[str, str]:
         "appointment_time": _time(local, tz),
         "old_appointment_date": _date(earlier, tz),
         "old_appointment_time": _time(earlier, tz),
+        "appointment_location": "Main Library",
         "library_name": settings.library_name,
         "library_phone": settings.library_phone,
-        "library_location": settings.library_location,
+        "library_address": settings.library_address,
     }
