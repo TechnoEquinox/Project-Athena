@@ -252,8 +252,7 @@ def test_admin_must_name_the_tech(client, admin, s, configured):
     assert book(client, admin.csrf, at(9), s.ada).status_code == 400
 
 
-def test_a_navigator_books_for_themselves_only(app, client, s):
-    admin = login_as(app, client, "admin")
+def test_a_navigator_books_for_themselves_or_any_other_navigator(app, client, admin, s, configured):
     client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
     nav = login_as(app, client, "navigator")
     with app.app_context():
@@ -262,8 +261,17 @@ def test_a_navigator_books_for_themselves_only(app, client, s):
         from app.models import AvailabilityWindow
         db.session.add(AvailabilityWindow(tech_id=nav.tech_id, weekday=0, start_time=time(9), end_time=time(12)))
         db.session.commit()
-    assert book(client, nav.csrf, at(9), s.ada).status_code == 201          # defaults to own tech
-    assert book(client, nav.csrf, at(10), s.ada, s.pat).status_code == 403   # someone else's
+    own = book(client, nav.csrf, at(9), s.ada)                                  # no tech named: defaults to their own
+    assert own.status_code == 201 and own.get_json()["booking"]["tech"]["tech_id"] == nav.tech_id
+    assert book(client, nav.csrf, at(9, 30), s.ada, nav.tech_id).status_code == 201   # naming themselves
+    other = book(client, nav.csrf, at(10), s.ada, s.pat)                        # someone else's schedule
+    assert other.status_code == 201 and other.get_json()["booking"]["tech"]["tech_id"] == s.pat
+
+
+def test_a_navigator_still_needs_an_offered_slot_on_another_schedule(app, client, admin, s, configured):
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
+    nav = login_as(app, client, "navigator")
+    assert book(client, nav.csrf, at(15), s.ada, s.pat).status_code == 409
 
 
 def test_booking_audit_has_names_not_values(app, client, admin, s, configured):

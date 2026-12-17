@@ -82,3 +82,6 @@
 - Updated dependency *cryptography* from **51.0.0** to **51.0.1**
 - Updated dependency *chart.js* from **4.6.2** to **4.6.3**
 - Updated dependency *vite* from **8.4.1** to **8.4.2**
+
+## v0.9.2
+- Digital Navigators can now book appointments on any other Digital Navigator's schedule. When booking, the "Digital Navigator" box now shows for navigators too (not admin only). By default, the current default is set to the signed in tech record of the user.

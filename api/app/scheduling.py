@@ -192,15 +192,13 @@ def _slot_error(tech_id: int, starts_at: datetime, *, exclude_id: int | None = N
 
 
 def _tech_for_write(fields_tech_id):
-    """Navigators book for themselves (same rule as logging an appointment); admins pick."""
-    if g.user.role == "navigator":
-        if fields_tech_id not in (None, g.user.tech_id):
-            return None, (jsonify(error="forbidden_field", field="tech_id"), 403)
+    """Any navigator can book an appointment for any other navigator (including themselves)."""
+    if fields_tech_id is not None:
+        tech_id = fields_tech_id
+    elif g.user.role == "navigator":
         tech_id = g.user.tech_id
     else:
-        if fields_tech_id is None:
-            return None, _invalid("tech_id", "This field is required.")
-        tech_id = fields_tech_id
+        return None, _invalid("tech_id", "This field is required.")
     tech = db.session.get(Tech, tech_id) if tech_id else None
     if tech is None or not tech.is_active:
         return None, _invalid("tech_id", "No such active tech.")

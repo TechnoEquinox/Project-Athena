@@ -88,7 +88,7 @@ async function save() {
     const body = { client_id: picked.value.client_id, starts_at: startsAt.value }
     if (locationId.value) body.location_id = locationId.value
     if (notes.value.trim()) body.notes = notes.value.trim()
-    if (!isNavigator.value) body.tech_id = techId.value
+    body.tech_id = techId.value
     await createBooking(body)
     visible.value = false
     emit('saved')
@@ -117,7 +117,7 @@ async function save() {
       </template>
     </dl>
 
-    <div v-if="!isNavigator" class="field">
+    <div class="field">
       <label for="book-tech">Digital Navigator</label>
       <Select
         v-model="techId" input-id="book-tech" :options="options" option-label="label"
