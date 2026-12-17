@@ -29,6 +29,7 @@ bp = Blueprint("scheduling", __name__, url_prefix="/api/scheduling")
 
 READERS = ("admin", "manager", "navigator")
 WRITERS = ("admin", "navigator")
+OWNER_ONLY_STATUSES = ("completed", "no_show") 
 HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 MAX_RANGE = timedelta(days=100)
@@ -488,8 +489,6 @@ def update_booking(booking_id):
     client = _get_client(booking.client_id) if booking else None
     if booking is None or client is None:
         return _not_found()
-    if g.user.role == "navigator" and booking.tech_id != g.user.tech_id:
-        return jsonify(error="forbidden"), 403
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not data:
         return _bad_request()
@@ -497,6 +496,12 @@ def update_booking(booking_id):
         fields = _clean_booking(data, partial=True)
     except ValidationError as exc:
         return _invalid(exc.field, exc.message)
+
+    # Any navigator may reschedule, cancel, or delete a colleague's booking, but only the navigator booked, or an admin, records what happened at the appointment.
+    if g.user.role == "navigator" and booking.tech_id != g.user.tech_id and "status" in fields and (
+        fields["status"] in OWNER_ONLY_STATUSES or booking.status in OWNER_ONLY_STATUSES
+    ):
+        return jsonify(error="forbidden_field", field="status"), 403
 
     changed = []
     old_start, old_status = booking.starts_at, booking.status
@@ -535,8 +540,6 @@ def delete_booking(booking_id):
     booking = _get_booking(booking_id)
     if booking is None:
         return _not_found()
-    if g.user.role == "navigator" and booking.tech_id != g.user.tech_id:
-        return jsonify(error="forbidden"), 403
     booking.deleted_at = clock.now()
     _audit("booking_deleted", booking)
     email_queue.on_booking_deleted(booking.booking_id)

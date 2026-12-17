@@ -322,15 +322,63 @@ def test_delete_hides_the_booking_and_frees_the_slot(client, admin, s, configure
     assert book(client, admin.csrf, at(9), s.bare, s.pat).status_code == 201
 
 
-def test_a_navigator_cannot_change_anothers_booking(app, client, s, configured):
+def _others_booking(app, s, *, status="scheduled"):
+    with app.app_context():
+        b = Booking(client_id=s.ada, tech_id=s.pat, starts_at=at(9), ends_at=at(9, 30), status=status)
+        db.session.add(b)
+        db.session.commit()
+        return b.booking_id
+
+
+def test_a_navigator_can_reschedule_another_navigators_booking(app, client, s, configured):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s)
+    resp = api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"starts_at": iso(at(10))})
+    assert resp.status_code == 200 and resp.get_json()["booking"]["tech"]["tech_id"] == s.pat
+    assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"notes": "x"}).status_code == 200
+
+
+def test_a_navigator_can_cancel_reopen_and_delete_another_navigators_booking(app, client, s, configured):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s)
+    url = f"{BASE}/bookings/{bid}"
+    assert api(client, nav.csrf, "PATCH", url, {"status": "cancelled"}).status_code == 200
+    assert api(client, nav.csrf, "PATCH", url, {"status": "scheduled"}).status_code == 200
+    assert api(client, nav.csrf, "DELETE", url).status_code == 200
+    assert api(client, nav.csrf, "GET", url).status_code == 404
+
+
+@pytest.mark.parametrize("status", ["completed", "no_show"])
+def test_only_the_booked_navigator_can_record_the_outcome(app, client, s, configured, status):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s)
+    resp = api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": status})
+    assert resp.status_code == 403 and resp.get_json() == {"error": "forbidden_field", "field": "status"}
+
+
+@pytest.mark.parametrize("status", ["completed", "no_show"])
+def test_another_navigator_cannot_reopen_a_recorded_outcome(app, client, s, configured, status):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s, status=status)
+    for new in ("scheduled", "cancelled"):
+        assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": new}).status_code == 403
+
+
+def test_a_navigator_can_complete_their_own_booking(app, client, s):
+    admin = login_as(app, client, "admin")
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
     nav = login_as(app, client, "navigator")
     with app.app_context():
-        b = Booking(client_id=s.ada, tech_id=s.pat, starts_at=at(9), ends_at=at(9, 30))
+        b = Booking(client_id=s.ada, tech_id=nav.tech_id, starts_at=at(9), ends_at=at(9, 30))
         db.session.add(b)
         db.session.commit()
         bid = b.booking_id
-    assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"notes": "x"}).status_code == 403
-    assert api(client, nav.csrf, "DELETE", f"{BASE}/bookings/{bid}").status_code == 403
+    assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "completed"}).status_code == 200
+
+
+def test_an_admin_can_complete_anyones_booking(app, client, admin, s, configured):
+    bid = _others_booking(app, s)
+    assert api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "completed"}).status_code == 200
 
 
 def test_calendar_feed_filters_by_navigator_and_range(client, admin, s, configured):

@@ -85,3 +85,4 @@
 
 ## v0.9.2
 - Digital Navigators can now book appointments on any other Digital Navigator's schedule. When booking, the "Digital Navigator" box now shows for navigators too (not admin only). By default, the current default is set to the signed in tech record of the user.
+- Digital Navigators can now reschedule, cancel, reopen a canceled appointment, and delete appointments booked on another Digital Navigator's schedule. Marking an appointment Completed or No-show is still limited to the Digital Navigator the appointment is booked with (and admins).

@@ -28,10 +28,13 @@ const newStart = ref(null)
 const confirmDelete = ref(false)
 const askLog = ref(false)
 
-const canEdit = computed(
-  () => auth.canWrite && booking.value &&
-    (auth.user.role === 'admin' || booking.value.tech.tech_id === auth.user.tech_id),
+// Any navigator can reschedule, cancel or delete a colleague's booking; only the navigator booked (or an admin) can
+// record what happened at it (completed or no-show), or reopen a booking that already has an outcome.
+const canEdit = computed(() => auth.canWrite && !!booking.value)
+const canRecordOutcome = computed(
+  () => canEdit.value && (auth.user.role === 'admin' || booking.value.tech.tech_id === auth.user.tech_id),
 )
+const canReopen = computed(() => canRecordOutcome.value || booking.value?.status === 'cancelled')
 const isScheduled = computed(() => booking.value?.status === 'scheduled')
 const rows = computed(() => (booking.value ? contactRows(booking.value.client) : []))
 
@@ -120,9 +123,9 @@ const remove = () => run(async () => {
       <template v-if="canEdit && booking && !moving">
         <Button v-if="isScheduled" label="Reschedule" text @click="moving = true" />
         <Button v-if="isScheduled" label="Cancel appointment" text severity="secondary" :loading="busy" @click="setStatus('cancelled')" />
-        <Button v-if="isScheduled" label="No-show" text severity="secondary" :loading="busy" @click="setStatus('no_show')" />
-        <Button v-if="isScheduled" label="Completed" text :loading="busy" @click="askLog = true" />
-        <Button v-if="!isScheduled" label="Reopen" text :loading="busy" @click="setStatus('scheduled')" />
+        <Button v-if="isScheduled && canRecordOutcome" label="No-show" text severity="secondary" :loading="busy" @click="setStatus('no_show')" />
+        <Button v-if="isScheduled && canRecordOutcome" label="Completed" text :loading="busy" @click="askLog = true" />
+        <Button v-if="!isScheduled && canReopen" label="Reopen" text :loading="busy" @click="setStatus('scheduled')" />
         <Button label="Delete" text severity="danger" @click="confirmDelete = true" />
       </template>
       <Button label="Close" severity="secondary" @click="visible = false" />
