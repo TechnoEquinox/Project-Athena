@@ -23,7 +23,7 @@ from .models import (
     AvailabilityWindow, Booking, Client, Location, Tech, TechAvailability, TimeOff, TimeOffTech, BOOKING_STATUSES,
 )
 from .scheduling_slots import Busy, Window, generate_slots, week_index, windows_problem
-from .validation import ValidationError, _int, _timestamp, clean_notes
+from .validation import ValidationError, _int, _timestamp, clean_name, clean_notes
 
 bp = Blueprint("scheduling", __name__, url_prefix="/api/scheduling")
 
@@ -103,13 +103,20 @@ def _location_json(b: Booking) -> dict | None:
     loc = db.session.get(Location, b.location_id) if b.location_id else None
     return {"location_id": loc.location_id, "name": loc.name} if loc else None
 
-def _booking_json(b: Booking, client: Client, tech: Tech, *, contact: bool = False) -> dict:
+def _booking_json(b: Booking, client: Client | None, tech: Tech, *, contact: bool = False) -> dict:
+    """client is None for someone booked who is not a client yet: client_id is then null and the name is the
+    one saved on the booking (blank once it has been erased)."""
+    person = (
+        {"client_id": client.client_id, "first_name": client.first_name, "last_name": client.last_name}
+        if client is not None
+        else {"client_id": None, "first_name": b.guest_first_name or "", "last_name": b.guest_last_name or ""}
+    )
     data = {
         "booking_id": b.booking_id,
         "starts_at": _iso(b.starts_at),
         "ends_at": _iso(b.ends_at),
         "status": b.status,
-        "client": {"client_id": client.client_id, "first_name": client.first_name, "last_name": client.last_name},
+        "client": person,
         "tech": {"tech_id": tech.tech_id, "first_name": tech.first_name, "last_name": tech.last_name},
         "location": _location_json(b),
     }
@@ -117,7 +124,10 @@ def _booking_json(b: Booking, client: Client, tech: Tech, *, contact: bool = Fal
         # Read live from the client so the booking never holds a stale copy.
         data["notes"] = b.notes
         data["created_at"] = _iso(b.created_at)
-        data["client"].update(phone=client.phone, email=client.email, languages=client.languages or [])
+        if client is not None:
+            data["client"].update(phone=client.phone, email=client.email, languages=client.languages or [])
+        else:
+            data["client"].update(phone=None, email=None, languages=[])
     return data
 
 
@@ -134,11 +144,12 @@ def _audit(action: str, b: Booking, fields=None) -> None:
 
 
 def _busy(tech_id: int, around: datetime, *, exclude_id: int | None = None) -> list[Busy]:
-    """Scheduled bookings near `around`, for clients that still exist."""
+    """Scheduled bookings near `around`, for clients that still exist. Someone not yet a client still holds their slot:
+    the outer join leaves Client.deleted_at null for them, which passes the check below."""
     lo, hi = around - timedelta(days=1), around + timedelta(days=2)
     stmt = (
         select(Booking)
-        .join(Client, Client.client_id == Booking.client_id)
+        .outerjoin(Client, Client.client_id == Booking.client_id)
         .where(
             Booking.tech_id == tech_id, Booking.status == "scheduled",
             Booking.deleted_at.is_(None), Client.deleted_at.is_(None),
@@ -368,7 +379,7 @@ def list_bookings():
         return _bad_request()
     stmt = (
         select(Booking, Client, Tech)
-        .join(Client, Client.client_id == Booking.client_id)
+        .outerjoin(Client, Client.client_id == Booking.client_id)   # no client yet: Client is None, deleted_at passes
         .join(Tech, Tech.tech_id == Booking.tech_id)
         .where(Booking.deleted_at.is_(None), Client.deleted_at.is_(None),
                Booking.starts_at >= start, Booking.starts_at < end)
@@ -401,7 +412,7 @@ def list_client_bookings(client_id):
 def get_booking(booking_id):
     row = db.session.execute(
         select(Booking, Client, Tech)
-        .join(Client, Client.client_id == Booking.client_id)
+        .outerjoin(Client, Client.client_id == Booking.client_id)
         .join(Tech, Tech.tech_id == Booking.tech_id)
         .where(Booking.booking_id == booking_id, Booking.deleted_at.is_(None), Client.deleted_at.is_(None))
     ).first()
@@ -419,6 +430,8 @@ def _status(value):
 def _clean_booking(data: dict, *, partial: bool) -> dict:
     cleaners = {
         "client_id": lambda v: _int(v, "client_id"),
+        "guest_first_name": clean_name("guest_first_name"),
+        "guest_last_name": clean_name("guest_last_name"),
         "tech_id": lambda v: _int(v, "tech_id"),
         "location_id": lambda v: _int(v, "location_id"),
         "starts_at": _timestamp,
@@ -426,13 +439,22 @@ def _clean_booking(data: dict, *, partial: bool) -> dict:
         "status": _status,
     }
     for key in data:
-        if key not in cleaners or (partial and key in ("client_id", "tech_id", "location_id")):
+        if key not in cleaners or (partial and key in ("client_id", "tech_id", "location_id", "guest_first_name", "guest_last_name")):
             raise ValidationError(str(key), "Unknown field.")
     out = {k: cleaners[k](v) for k, v in data.items()}
     if not partial:
-        for key in ("client_id", "starts_at"):
-            if key not in out:
-                raise ValidationError(key, "This field is required.")
+        if "starts_at" not in out:
+            raise ValidationError("starts_at", "This field is required.")
+        # An existing client, or just a name for someone who is not a client yet. Not both.
+        named = [k for k in ("guest_first_name", "guest_last_name") if k in out]
+        if "client_id" in out and named:
+            raise ValidationError(named[0], "Choose an existing client or give a name, not both.")
+        if "client_id" not in out:
+            if not named:
+                raise ValidationError("client_id", "This field is required.")
+            for key in ("guest_first_name", "guest_last_name"):
+                if key not in out:
+                    raise ValidationError(key, "This field is required.")
     return out
 
 
@@ -448,9 +470,11 @@ def create_booking():
         return _invalid(exc.field, exc.message)
     if "status" in fields:
         return _invalid("status", "Unknown field.")
-    client = _get_client(fields["client_id"])
-    if client is None:
-        return _invalid("client_id", "No such client.")
+    client = None
+    if "client_id" in fields:
+        client = _get_client(fields["client_id"])
+        if client is None:
+            return _invalid("client_id", "No such client.")
     if "location_id" in fields:
         loc = db.session.get(Location, fields["location_id"])
         if loc is None or not loc.is_active:
@@ -463,9 +487,10 @@ def create_booking():
         return problem
     s = _settings(tech.tech_id)
     booking = Booking(
-        client_id=client.client_id, tech_id=tech.tech_id, starts_at=fields["starts_at"],
+        client_id=client.client_id if client else None, tech_id=tech.tech_id, starts_at=fields["starts_at"],
         ends_at=fields["starts_at"] + timedelta(minutes=s.appointment_minutes), notes=fields.get("notes"),
         location_id=fields.get("location_id"),
+        guest_first_name=fields.get("guest_first_name"), guest_last_name=fields.get("guest_last_name"),
     )
     db.session.add(booking)
     try:
@@ -473,7 +498,7 @@ def create_booking():
     except Exception:   # the partial unique index: someone booked this slot a moment ago
         db.session.rollback()
         return jsonify(error="slot_unavailable", message="That time is no longer available."), 409
-    names = ["client_id", "starts_at", "tech_id"] + (["location_id"] if booking.location_id else []) + (
+    names = ["client_id" if client else "guest_name", "starts_at", "tech_id"] + (["location_id"] if booking.location_id else []) + (
         ["notes"] if booking.notes else []
     )
     _audit("booking_created", booking, names)
@@ -486,8 +511,8 @@ def create_booking():
 @roles_required(*WRITERS)
 def update_booking(booking_id):
     booking = _get_booking(booking_id)
-    client = _get_client(booking.client_id) if booking else None
-    if booking is None or client is None:
+    client = _get_client(booking.client_id) if booking and booking.client_id is not None else None
+    if booking is None or (booking.client_id is not None and client is None):
         return _not_found()
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not data:
@@ -502,6 +527,10 @@ def update_booking(booking_id):
         fields["status"] in OWNER_ONLY_STATUSES or booking.status in OWNER_ONLY_STATUSES
     ):
         return jsonify(error="forbidden_field", field="status"), 403
+    if fields.get("status") == "completed" and booking.client_id is None:
+        return jsonify(
+            error="client_required", message="Create the client record before marking this appointment completed.",
+        ), 409
 
     changed = []
     old_start, old_status = booking.starts_at, booking.status
@@ -541,10 +570,39 @@ def delete_booking(booking_id):
     if booking is None:
         return _not_found()
     booking.deleted_at = clock.now()
+    booking.guest_first_name = booking.guest_last_name = None   # a deleted booking cannot be restored
     _audit("booking_deleted", booking)
     email_queue.on_booking_deleted(booking.booking_id)
     db.session.commit()
     return jsonify(status="ok")
+
+@bp.put("/bookings/<int:booking_id>/client")
+@roles_required(*WRITERS)
+def link_booking_client(booking_id):
+    """Attach a client record to a booking made for someone who was not a client yet (any navigator may, since
+    whoever is with the client creates the record). The name saved on the booking is dropped: the record holds it."""
+    booking = _get_booking(booking_id)
+    if booking is None:
+        return _not_found()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"client_id"}:
+        return _bad_request()
+    try:
+        client_id = _int(data["client_id"], "client_id")
+    except ValidationError as exc:
+        return _invalid(exc.field, exc.message)
+    if booking.client_id is not None:
+        return jsonify(error="already_linked", message="This appointment already has a client record."), 409
+    client = _get_client(client_id)
+    if client is None:
+        return _invalid("client_id", "No such client.")
+    booking.client_id = client.client_id
+    booking.guest_first_name = booking.guest_last_name = None
+    _audit("booking_client_linked", booking, ["client_id"])
+    email_queue.on_client_linked(booking)
+    db.session.commit()
+    tech = db.session.get(Tech, booking.tech_id)
+    return jsonify(booking=_booking_json(booking, client, tech, contact=True))
 
 # ---------- time off (blocked days) ----------
 
@@ -628,7 +686,7 @@ def _affected_bookings(block: TimeOff, tech_ids: list[int]) -> int:
     stmt = (
         select(func.count())
         .select_from(Booking)
-        .join(Client, Client.client_id == Booking.client_id)
+        .outerjoin(Client, Client.client_id == Booking.client_id)
         .where(
             Booking.status == "scheduled", Booking.deleted_at.is_(None), Client.deleted_at.is_(None),
             Booking.starts_at >= lo, Booking.starts_at < hi,

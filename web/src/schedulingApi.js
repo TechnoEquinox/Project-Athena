@@ -47,6 +47,11 @@ export async function updateBooking(id, data) {
   return (await api.patch(`${BASE}/bookings/${id}`, data)).booking
 }
 
+/** Attach a client record to a booking made for someone who was not a client yet. */
+export async function linkBookingClient(id, clientId) {
+  return (await api.put(`${BASE}/bookings/${id}/client`, { client_id: clientId })).booking
+}
+
 export function deleteBooking(id) {
   return api.delete(`${BASE}/bookings/${id}`)
 }

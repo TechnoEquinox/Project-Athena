@@ -13,7 +13,15 @@ import {
   MAX_LANGUAGES, buildClientPayload, emptyClientForm, fieldErrorFrom, formatPhone, languageOptions,
 } from '../lib/forms'
 
-const props = defineProps({ client: { type: Object, default: null } })
+const props = defineProps({
+  client: { type: Object, default: null },
+  // Names to start a new client's form with (a booking made for someone before they were a client).
+  prefill: { type: Object, default: null },
+  // A line shown above the form, saying why the client is being added now.
+  notice: { type: String, default: '' },
+  // When a possible duplicate turns up, let the person pick that existing client instead: it is sent back as `saved`.
+  linkable: { type: Boolean, default: false },
+})
 const visible = defineModel('visible', { type: Boolean, default: false })
 const emit = defineEmits(['saved'])
 
@@ -28,11 +36,21 @@ const languages = computed(() => languageOptions(props.client?.languages))
 watch(visible, (open) => {
   if (open) {
     form.value = emptyClientForm(props.client)
+    if (!props.client && props.prefill) {
+      form.value.first_name = props.prefill.first_name ?? ''
+      form.value.last_name = props.prefill.last_name ?? ''
+    }
     errors.value = {}
     error.value = ''
     duplicates.value = []
   }
 })
+
+// A possible duplicate is the person we are booking: hand that client back instead of making another record.
+function useExisting(match) {
+  visible.value = false
+  emit('saved', match)
+}
 
 const canSave = () => form.value.first_name.trim() && form.value.last_name.trim()
 
@@ -73,6 +91,7 @@ async function save(force = false) {
     :header="client ? 'Edit client' : 'Add client'"
     :style="{ width: '30rem' }"
   >
+    <Message v-if="notice && !client" severity="info" :closable="false" class="mb">{{ notice }}</Message>
     <Message v-if="error" severity="error" :closable="false" class="mb">{{ error }}</Message>
 
     <div v-if="duplicates.length">
@@ -86,6 +105,10 @@ async function save(force = false) {
             @click="visible = false"
           >{{ m.last_name }}, {{ m.first_name }}</router-link>
           <span class="muted"> {{ formatPhone(m.phone) }} {{ m.zipcode }}</span>
+          <Button
+            v-if="linkable" label="Use this client" size="small" text class="use"
+            @click="useExisting(m)"
+          />
         </li>
       </ul>
       <div class="row">

@@ -7,7 +7,7 @@ import {
   timeOffEvents, timeOffProblem, timeOffWho,
   availabilityProblem, buildAvailabilityPayload, buildDays, buildWindows, colorMap, contactRows,
   cycleWeekNumber, formFromAvailability, mondayOf, parseLocalDate, schedulingErrorMessage, summarize,
-  toCalendarEvents, toLocalISODate, WEEKDAYS,
+  toCalendarEvents, toLocalISODate, WEEKDAYS, bookingClientName, isUnregistered,
 } from './scheduling'
 
 const booking = (over = {}) => ({
@@ -36,6 +36,29 @@ describe('calendar events', () => {
   })
   it('falls back to grey for a navigator with no color', () => {
     expect(toCalendarEvents([booking()], {})[0].backgroundColor).toBe('#64748b')
+  })
+})
+
+describe('a booking for someone who is not a client yet', () => {
+  const newcomer = (over = {}) => booking({ client: { client_id: null, first_name: 'Jo', last_name: 'Newcomer' }, ...over })
+  it('is told apart by its missing client id', () => {
+    expect(isUnregistered(newcomer())).toBe(true)
+    expect(isUnregistered(booking())).toBe(false)
+  })
+  it('shows the saved name, or says so once it has been erased', () => {
+    expect(bookingClientName(newcomer())).toBe('Jo Newcomer')
+    expect(bookingClientName(newcomer({ client: { client_id: null, first_name: '', last_name: '' } }))).toBe('Unregistered client')
+  })
+  it('is marked on the calendar by its title and a dashed outline, and still muted when cancelled', () => {
+    const [e] = toCalendarEvents([newcomer()], {})
+    expect(e.title).toBe('Jo Newcomer (new) · Pat')
+    expect(e.classNames).toEqual(['booking-unregistered'])
+    expect(e.extendedProps.unregistered).toBe(true)
+    expect(toCalendarEvents([newcomer({ status: 'cancelled' })], {})[0].classNames)
+      .toEqual(['booking-cancelled', 'booking-unregistered'])
+  })
+  it('leaves a registered client unmarked', () => {
+    expect(toCalendarEvents([booking()], {})[0].extendedProps.unregistered).toBe(false)
   })
 })
 

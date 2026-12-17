@@ -102,6 +102,10 @@ CLIENT_CLEANERS = {
     "languages": clean_languages,
 }
 
+def clean_name(field: str):
+    """Cleaner for a required patron's name. Used for someone booked who is not an existing client yet."""
+    return _required(field, 100)
+
 DEVICE_CLEANERS = {
     "device_type": _required("device_type", 50),
     "description": _optional("description", 200),

@@ -5,8 +5,10 @@
 import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import SelectButton from 'primevue/selectbutton'
 import Textarea from 'primevue/textarea'
 import ClientPicker from './ClientPicker.vue'
 import SlotPicker from './SlotPicker.vue'
@@ -28,6 +30,13 @@ const visible = defineModel('visible', { type: Boolean, default: false })
 const auth = useAuth()
 const isNavigator = computed(() => auth.user?.role === 'navigator')
 
+// Book for someone already in Athena, or just by name for someone who is not a client yet.
+const WHO = [{ label: 'Existing client', value: 'existing' }, { label: 'Not a client yet', value: 'new' }]
+const who = ref('existing')
+const firstName = ref('')
+const lastName = ref('')
+const isNew = computed(() => !props.client && who.value === 'new')
+
 const picked = ref(null)
 const contact = ref(null)
 const techId = ref(null)
@@ -44,6 +53,9 @@ watch(visible, (open) => {
   if (!open) return
   picked.value = null
   contact.value = null
+  who.value = 'existing'
+  firstName.value = ''
+  lastName.value = ''
   startsAt.value = null
   locationId.value = null
   notes.value = ''
@@ -78,14 +90,21 @@ async function onPicked(item) {
 
 // A location is needed whenever the library has set any up; with none to pick from, the booking goes ahead without one.
 const ready = computed(
-  () => picked.value?.client_id && techId.value && startsAt.value && (!locations.value.length || locationId.value),
+  () => (isNew.value ? firstName.value.trim() && lastName.value.trim() : picked.value?.client_id) &&
+    techId.value && startsAt.value && (!locations.value.length || locationId.value),
 )
 
 async function save() {
   busy.value = true
   error.value = ''
   try {
-    const body = { client_id: picked.value.client_id, starts_at: startsAt.value }
+    const body = { starts_at: startsAt.value }
+    if (isNew.value) {
+      body.guest_first_name = firstName.value.trim()
+      body.guest_last_name = lastName.value.trim()
+    } else {
+      body.client_id = picked.value.client_id
+    }
     if (locationId.value) body.location_id = locationId.value
     if (notes.value.trim()) body.notes = notes.value.trim()
     body.tech_id = techId.value
@@ -100,17 +119,28 @@ async function save() {
 }
 </script>
 
+
 <template>
   <Dialog v-model:visible="visible" modal header="Book an appointment" :style="{ width: '30rem' }">
-    <div class="field">
+    <div v-if="!client" class="field">
+      <SelectButton v-model="who" :options="WHO" option-label="label" option-value="value" :allow-empty="false" aria-label="Who is this for" />
+    </div>
+    <div v-if="isNew" class="field">
+      <label for="book-first">First name</label>
+      <InputText id="book-first" v-model="firstName" maxlength="100" autocomplete="off" fluid />
+      <label for="book-last">Last name</label>
+      <InputText id="book-last" v-model="lastName" maxlength="100" autocomplete="off" fluid />
+      <small class="muted">
+        No emails are sent until you create their client record, which you can do from the appointment on the
+        calendar. The name is erased if they never become a client.
+      </small>
+    </div>
+    <div v-else class="field">
       <label :for="client ? undefined : 'ap-client'">Client</label>
       <strong v-if="client">{{ client.label }}</strong>
-      <template v-else>
-        <ClientPicker v-model="picked" @picked="onPicked" />
-        <small class="muted">Only existing clients can book an appointment.</small>
-      </template>
+      <ClientPicker v-else v-model="picked" @picked="onPicked" />
     </div>
-    <dl v-if="contact" class="contact">
+    <dl v-if="contact && !isNew" class="contact">
       <template v-for="row in contact" :key="row.label">
         <dt>{{ row.label }}</dt>
         <dd>{{ row.value }}</dd>

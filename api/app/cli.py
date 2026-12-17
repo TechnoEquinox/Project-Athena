@@ -14,7 +14,7 @@ from .auth.sessions import purge_expired, revoke_user_sessions
 from .auth.users import UserCreationError, create_user
 from .extensions import db
 from .models import ROLES, AppUser, Tech
-from .retention import purge_deleted, retention_days
+from .retention import erase_guest_names, purge_deleted, retention_days
 from . import audit
 
 
@@ -111,11 +111,15 @@ def register_cli(app):
         """Permanently delete records soft-deleted longer ago than the retention period."""
         days = days if days is not None else retention_days()
         counts = purge_deleted(clock.now(), days)
+        erased = erase_guest_names(clock.now(), days)
+        if erased:
+            counts["guest_names"] = erased
         if sum(counts.values()):
             audit.record("retention_purge", detail={"via": "cli", "days": days, **counts})
         db.session.commit()
         click.echo(
             f"Permanently deleted records older than {days} days: "
             f"{counts['clients']} client(s), {counts['appointments']} appointment(s), "
-            f"{counts['call_logs']} call log(s), {counts['devices']} device(s)."
+            f"{counts['call_logs']} call log(s), {counts['devices']} device(s). "
+            f"Erased {erased} saved name(s) of people who never became clients."
         )

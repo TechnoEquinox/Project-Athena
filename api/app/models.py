@@ -257,6 +257,11 @@ class Booking(SoftDeleteMixin, db.Model):
         CheckConstraint(
             "status IN ('scheduled', 'completed', 'no_show', 'cancelled')", name="status_valid"
         ),
+        # Someone not in Athena yet is booked by name only. Once linked to a client record, the name is cleared.
+        CheckConstraint(
+            "client_id IS NULL OR (guest_first_name IS NULL AND guest_last_name IS NULL)",
+            name="guest_name_only_without_client",
+        ),
         CheckConstraint("ends_at > starts_at", name="ends_after_start"),
         # Backstop for two people booking the same slot at the same instant.
         Index(
@@ -266,7 +271,10 @@ class Booking(SoftDeleteMixin, db.Model):
     )
 
     booking_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
-    client_id: Mapped[int] = mapped_column(ForeignKey("client.client_id", ondelete="CASCADE"), index=True)
+    # Null until the navigator creates the client record, for someone booked before they are a client.
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("client.client_id", ondelete="CASCADE"), index=True)
+    guest_first_name: Mapped[str | None] = mapped_column(Text)
+    guest_last_name: Mapped[str | None] = mapped_column(Text)
     tech_id: Mapped[int] = mapped_column(ForeignKey("tech.tech_id"), index=True)
     location_id: Mapped[int | None] = mapped_column(ForeignKey("location.location_id"), index=True)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

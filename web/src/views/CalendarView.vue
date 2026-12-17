@@ -140,6 +140,7 @@ const options = {
 .swatch { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 2px; margin-right: 0.4rem; }
 :deep(.booking-cancelled), :deep(.booking-no_show) { opacity: 0.45; text-decoration: line-through; }
 :deep(.booking-completed) { opacity: 0.7; }
+:deep(.booking-unregistered) { border-style: dashed; border-width: 2px; }
 :deep(.fc-event) { cursor: pointer; }
 :deep(.time-off) { cursor: default; font-style: italic; }
 :deep(.time-off-bg) { background: repeating-linear-gradient(45deg, #f3f4f6, #f3f4f6 8px, #e5e7eb 8px, #e5e7eb 16px); opacity: 0.8; }

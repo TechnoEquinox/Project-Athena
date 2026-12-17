@@ -4,14 +4,14 @@
 from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, g, jsonify, request
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 
 from . import audit
 from .auth import clock
 from .auth.middleware import roles_required
 from .clients import _client_json, _devices_of
 from .extensions import db
-from .models import Appointment, CallLog, Client, ClientDevice, appointment_device
+from .models import Appointment, Booking, CallLog, Client, ClientDevice, appointment_device
 
 DEFAULT_RETENTION_DAYS = 30
 
@@ -57,9 +57,24 @@ def purge_deleted(now: datetime, days: int) -> dict[str, int]:
         delete(Client).where(
             Client.deleted_at <= cutoff,
             Client.client_id.not_in(select(Appointment.client_id)),
-        )
+            )
     ).rowcount
     return counts
+
+
+def erase_guest_names(now: datetime, days: int) -> int:
+    """Erase the name saved on a booking for someone who never became a client, once the appointment is `days`
+    or more in the past. (A booking has no cancelled-at time, so the appointment date is the clock; this also
+    leaves a mistakenly cancelled booking time to be reopened.) The caller commits."""
+    cutoff = now - timedelta(days=days)
+    return db.session.execute(
+        update(Booking)
+        .where(
+            Booking.client_id.is_(None), Booking.starts_at <= cutoff,
+            or_(Booking.guest_first_name.is_not(None), Booking.guest_last_name.is_not(None)),
+        )
+        .values(guest_first_name=None, guest_last_name=None)
+    ).rowcount
 
 
 def _not_found():

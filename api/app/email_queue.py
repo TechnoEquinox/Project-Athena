@@ -66,7 +66,8 @@ def _wanted(kind: str) -> bool:
 
 
 def _enqueue(booking: Booking, kind: str, send_at: datetime, old_starts_at: datetime | None = None) -> None:
-    if _wanted(kind):
+    # Someone who is not a client yet has no email on record, so nothing is sent until the client record exists.
+    if booking.client_id is not None and _wanted(kind):
         db.session.add(EmailQueue(
             booking_id=booking.booking_id, kind=kind, send_at=send_at, old_starts_at=old_starts_at,
         ))
@@ -90,6 +91,14 @@ def _schedule_reminder(booking: Booking) -> None:
 def on_booking_created(booking: Booking) -> None:
     _enqueue(booking, "confirmation", clock.now())
     _schedule_reminder(booking)
+
+
+def on_client_linked(booking: Booking) -> None:
+    """The client record now exists. A booking still ahead of us gets its 24-hour reminder (if that time has not
+    passed). No late confirmation is sent, and a booking already under way gets nothing now: its follow-up is
+    queued when it is marked completed, which needs the client record."""
+    if booking.status == "scheduled":
+        _schedule_reminder(booking)
 
 
 def on_rescheduled(booking: Booking, old_starts_at: datetime) -> None:
@@ -130,7 +139,7 @@ def _finish(row: EmailQueue, status: str, note: str | None = None) -> None:
 def _deliver(row: EmailQueue, now: datetime) -> None:
     """Send one row, or mark why it was not sent. Never raises."""
     booking = db.session.get(Booking, row.booking_id)
-    client = db.session.get(Client, booking.client_id) if booking else None
+    client = db.session.get(Client, booking.client_id) if booking and booking.client_id is not None else None
     if booking is None or booking.deleted_at is not None or client is None or client.deleted_at is not None:
         return _finish(row, "skipped", "The appointment or client was removed.")
     if booking.status != STATUS_FOR[row.kind]:
