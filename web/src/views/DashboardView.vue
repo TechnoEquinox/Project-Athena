@@ -3,6 +3,8 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import Button from 'primevue/button'
 import Card from 'primevue/card'
 import Chart from 'primevue/chart'
 import Column from 'primevue/column'
@@ -22,6 +24,7 @@ import { downloadReport } from '../statsApi'
 import { useDashboard } from '../stores/dashboard'
 import ConnecticutMap from '../components/ConnecticutMap.vue'
 import { listCalls } from '../callsApi'
+import { downloadLaptopReport } from '../clientsApi'
 import { useAuth } from '../stores/auth'
 
 const store = useDashboard()
@@ -31,7 +34,21 @@ const exportError = ref('')
 
 const auth = useAuth()
 const greetingText = greeting(new Date(), auth.user?.username)
+const router = useRouter()
 const waiting = ref(null)
+const laptopBusy = ref(false)
+
+async function generateLaptopReport() {
+  exportError.value = ''
+  laptopBusy.value = true
+  try {
+    await downloadLaptopReport()
+  } catch (err) {
+    exportError.value = err.message
+  } finally {
+    laptopBusy.value = false
+  }
+}
 
 onMounted(async () => {
   store.init()
@@ -85,12 +102,22 @@ async function exportReport(report) {
 
 <template>
   <h2>{{ greetingText }}</h2>
-  <p v-if="waiting" class="waiting">
-    <router-link :to="{ name: 'calls' }">
-      {{ waiting }} call{{ waiting === 1 ? '' : 's' }} waiting for a response
-    </router-link>
-  </p>
-  <p v-else-if="waiting === 0" class="waiting muted">No calls are waiting for a response.</p>
+  <div class="dash-top">
+    <Button
+      v-if="waiting"
+      :label="`${waiting} call${waiting === 1 ? '' : 's'} waiting for a response`"
+      @click="router.push({ name: 'calls' })"
+    />
+    <p v-else-if="waiting === 0" class="waiting muted">No calls are waiting for a response.</p>
+    <Button
+      class="dash-top-right"
+      label="Generate Laptop ConneCT Report"
+      icon="pi pi-download"
+      severity="secondary"
+      :loading="laptopBusy"
+      @click="generateLaptopReport"
+    />
+  </div>
   <DashboardControls />
 
   <Message v-if="store.error" severity="error" :closable="false" class="mb">{{ store.error }}</Message>

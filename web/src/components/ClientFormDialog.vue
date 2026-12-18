@@ -9,6 +9,8 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
 import { createClient, updateClient } from '../clientsApi'
+import LaptopEligibilityDialog from './LaptopEligibilityDialog.vue'
+import LaptopFlag from './LaptopFlag.vue'
 import {
   MAX_LANGUAGES, buildClientPayload, emptyClientForm, fieldErrorFrom, formatPhone, languageOptions,
 } from '../lib/forms'
@@ -26,10 +28,21 @@ const visible = defineModel('visible', { type: Boolean, default: false })
 const emit = defineEmits(['saved'])
 
 const form = ref(emptyClientForm())
-const errors = ref({})
 const error = ref('')
 const busy = ref(false)
 const duplicates = ref([])
+const showEligibility = ref(false)
+
+// The eligibility check passed: the client is a Laptop ConneCT participant once a serial number is entered.
+function enroll(answers) {
+  form.value.laptop_eligibility = answers
+  errors.value = {}
+}
+
+function removeFromProgram() {
+  form.value.laptop_eligibility = null
+  form.value.laptop_serial = ''
+}
 
 const languages = computed(() => languageOptions(props.client?.languages))
 
@@ -49,10 +62,12 @@ watch(visible, (open) => {
 // A possible duplicate is the person we are booking: hand that client back instead of making another record.
 function useExisting(match) {
   visible.value = false
-  emit('saved', match)
+    emit('saved', match)
 }
 
-const canSave = () => form.value.first_name.trim() && form.value.last_name.trim()
+const canSave = () =>
+  form.value.first_name.trim() && form.value.last_name.trim()
+  && (!form.value.laptop_eligibility || form.value.laptop_serial.trim())
 
 async function save(force = false) {
   error.value = ''
@@ -152,15 +167,38 @@ async function save(force = false) {
         />
       <small v-if="errors.languages" class="problem">{{ errors.languages }}</small>
 
+      <div v-if="!form.laptop_eligibility">
+        <Button
+          type="button" label="Check Laptop ConneCT Eligibility" icon="pi pi-check-square" severity="secondary"
+          outlined @click="showEligibility = true"
+        />
+      </div>
+      <div v-else class="laptop">
+        <div class="laptop-head">
+          <LaptopFlag />
+          <strong>Laptop ConneCT participant</strong>
+          <Button type="button" label="Remove" size="small" text severity="danger" @click="removeFromProgram" />
+        </div>
+        <label for="cf-serial">Laptop serial number</label>
+        <InputText id="cf-serial" v-model="form.laptop_serial" autocomplete="off" maxlength="60" fluid />
+        <small v-if="errors.laptop_serial" class="problem">{{ errors.laptop_serial }}</small>
+        <small v-if="errors.laptop_eligibility" class="problem">{{ errors.laptop_eligibility }}</small>
+      </div>
+
       <div class="row">
         <Button type="submit" :label="client ? 'Save changes' : 'Add client'" :loading="busy" :disabled="!canSave()" />
         <Button type="button" label="Cancel" text severity="secondary" @click="visible = false" />
       </div>
     </form>
   </Dialog>
+
+  <LaptopEligibilityDialog v-model:visible="showEligibility" @eligible="enroll" />
 </template>
 
 <style scoped>
 .matches { padding-left: 1.1rem; margin: 0 0 1rem; }
 .muted { color: #6b7280; font-size: 0.9rem; }
+.laptop { border: 1px solid #fecaca; background: #fef2f2; border-radius: 8px; padding: 0.75rem; display: grid; gap: 0.4rem; }
+.laptop-head { display: flex; align-items: center; gap: 0.5rem; }
+.laptop-head .p-button { margin-left: auto; }
 </style>

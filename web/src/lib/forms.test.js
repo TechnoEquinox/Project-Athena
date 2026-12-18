@@ -13,6 +13,49 @@ const client = {
   email: 'ada@example.com', zipcode: '06492', languages: ['English', 'Spanish'],
 }
 
+const ALL_YES = { age_18: true, library_card: true, assistance_program: true, no_home_device: true }
+const enrolled = { ...client, laptop_connect: true, laptop_serial: 'SN-1', laptop_eligibility: ALL_YES }
+
+describe('Laptop ConneCT in the client form', () => {
+  it('sends nothing about the program for an ordinary new client', () => {
+    const payload = buildClientPayload({ ...emptyClientForm(), first_name: 'A', last_name: 'B' })
+    expect(payload).toEqual({ first_name: 'A', last_name: 'B' })
+  })
+
+  it('sends the answers and a trimmed serial for a new participant', () => {
+    const form = {
+      ...emptyClientForm(), first_name: 'A', last_name: 'B', laptop_eligibility: ALL_YES, laptop_serial: ' SN-9 ',
+    }
+    expect(buildClientPayload(form)).toEqual({
+      first_name: 'A', last_name: 'B', laptop_eligibility: ALL_YES, laptop_serial: 'SN-9',
+    })
+  })
+
+  it('starts an enrolled client with their serial and answers', () => {
+    const form = emptyClientForm(enrolled)
+    expect(form.laptop_eligibility).toEqual(ALL_YES)
+    expect(form.laptop_serial).toBe('SN-1')
+    expect(buildClientPayload(form, enrolled)).toEqual({})
+  })
+
+  it('enrolls an existing client from the edit form', () => {
+    const form = { ...emptyClientForm(client), laptop_eligibility: ALL_YES, laptop_serial: 'SN-2' }
+    expect(buildClientPayload(form, client)).toEqual({ laptop_eligibility: ALL_YES, laptop_serial: 'SN-2' })
+  })
+
+  it('sends only a new serial for someone already enrolled, ignoring case', () => {
+    const same = { ...emptyClientForm(enrolled), laptop_serial: 'sn-1' }
+    expect(buildClientPayload(same, enrolled)).toEqual({})
+    const other = { ...emptyClientForm(enrolled), laptop_serial: 'SN-7' }
+    expect(buildClientPayload(other, enrolled)).toEqual({ laptop_serial: 'SN-7' })
+  })
+
+  it('takes a client out of the program', () => {
+    const form = { ...emptyClientForm(enrolled), laptop_eligibility: null, laptop_serial: '' }
+    expect(buildClientPayload(form, enrolled)).toEqual({ laptop_eligibility: null })
+  })
+})
+
 describe('formatPhone', () => {
   it('formats ten digits', () => {
     expect(formatPhone('2035550100')).toBe('(203) 555-0100')
@@ -38,6 +81,7 @@ describe('client forms', () => {
   it('starts blank for a new client', () => {
     expect(emptyClientForm()).toEqual({
       first_name: '', last_name: '', phone: '', email: '', zipcode: '', languages: [],
+      laptop_eligibility: null, laptop_serial: '',
     })
   })
 
@@ -45,6 +89,7 @@ describe('client forms', () => {
     expect(emptyClientForm(client)).toEqual({
       first_name: 'Ada', last_name: 'Lovelace', phone: '(203) 555-0100',
       email: 'ada@example.com', zipcode: '06492', languages: ['English', 'Spanish'],
+      laptop_eligibility: null, laptop_serial: '',
     })
   })
 

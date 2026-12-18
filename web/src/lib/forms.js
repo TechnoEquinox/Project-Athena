@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Connor Bailey
 
+import { eligibleAnswers } from './laptop'
+
 // Capitalised on purpose: the dashboard counts devices by this exact text.
 export const DEVICE_TYPES = [
   'Phone', 'Tablet', 'Laptop', 'Desktop', 'Smartwatch', 'Smart TV', 'E-reader', 'Other',
@@ -70,6 +72,9 @@ export function emptyClientForm(client = null) {
     email: client?.email ?? '',
     zipcode: client?.zipcode ?? '',
     languages: orderLanguages(client?.languages),
+    // Laptop ConneCT: the eligibility answers (null when not in the program) and the laptop's serial number
+    laptop_eligibility: client?.laptop_connect ? (client.laptop_eligibility ?? eligibleAnswers()) : null,
+    laptop_serial: client?.laptop_serial ?? '',
   }
 }
 
@@ -94,6 +99,10 @@ export function buildClientPayload(form, original = null) {
       if (next[key]) out[key] = next[key]
     }
     if (next.languages.length) out.languages = next.languages
+    if (form.laptop_eligibility) {
+      out.laptop_eligibility = form.laptop_eligibility
+      out.laptop_serial = form.laptop_serial.trim()
+    }
     return out
   }
 
@@ -107,6 +116,16 @@ export function buildClientPayload(form, original = null) {
   if (next.email.toLowerCase() !== (original.email ?? '')) out.email = next.email || null
   if (next.zipcode !== (original.zipcode ?? '')) out.zipcode = next.zipcode || null
   if (!sameLanguages(next.languages, original.languages)) out.languages = next.languages
+
+  const serial = (form.laptop_serial ?? '').trim()
+  if (form.laptop_eligibility && !original.laptop_connect) {
+    out.laptop_eligibility = form.laptop_eligibility   // newly enrolled
+    out.laptop_serial = serial
+  } else if (!form.laptop_eligibility && original.laptop_connect) {
+    out.laptop_eligibility = null                      // taken out of the program
+  } else if (form.laptop_eligibility && serial.toUpperCase() !== (original.laptop_serial ?? '').toUpperCase()) {
+    out.laptop_serial = serial                         // a different laptop
+  }
   return out
 }
 
