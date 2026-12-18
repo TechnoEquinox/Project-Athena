@@ -9,11 +9,21 @@ import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
 import { createClient, updateClient } from '../clientsApi'
+import LaptopEligibilityDialog from './LaptopEligibilityDialog.vue'
+import LaptopFlag from './LaptopFlag.vue'
 import {
   MAX_LANGUAGES, buildClientPayload, emptyClientForm, fieldErrorFrom, formatPhone, languageOptions,
 } from '../lib/forms'
 
-const props = defineProps({ client: { type: Object, default: null } })
+const props = defineProps({
+  client: { type: Object, default: null },
+  // Names to start a new client's form with (a booking made for someone before they were a client).
+  prefill: { type: Object, default: null },
+  // A line shown above the form, saying why the client is being added now.
+  notice: { type: String, default: '' },
+  // When a possible duplicate turns up, let the person pick that existing client instead: it is sent back as `saved`.
+  linkable: { type: Boolean, default: false },
+})
 const visible = defineModel('visible', { type: Boolean, default: false })
 const emit = defineEmits(['saved'])
 
@@ -22,19 +32,43 @@ const errors = ref({})
 const error = ref('')
 const busy = ref(false)
 const duplicates = ref([])
+const showEligibility = ref(false)
+
+// The eligibility check passed: the client is a Laptop ConneCT participant once a serial number is entered.
+function enroll(answers) {
+  form.value.laptop_eligibility = answers
+  errors.value = {}
+}
+
+function removeFromProgram() {
+  form.value.laptop_eligibility = null
+  form.value.laptop_serial = ''
+}
 
 const languages = computed(() => languageOptions(props.client?.languages))
 
 watch(visible, (open) => {
   if (open) {
     form.value = emptyClientForm(props.client)
+    if (!props.client && props.prefill) {
+      form.value.first_name = props.prefill.first_name ?? ''
+      form.value.last_name = props.prefill.last_name ?? ''
+    }
     errors.value = {}
     error.value = ''
     duplicates.value = []
   }
 })
 
-const canSave = () => form.value.first_name.trim() && form.value.last_name.trim()
+// A possible duplicate is the person we are booking: hand that client back instead of making another record.
+function useExisting(match) {
+  visible.value = false
+    emit('saved', match)
+}
+
+const canSave = () =>
+  form.value.first_name.trim() && form.value.last_name.trim()
+  && (!form.value.laptop_eligibility || form.value.laptop_serial.trim())
 
 async function save(force = false) {
   error.value = ''
@@ -73,6 +107,7 @@ async function save(force = false) {
     :header="client ? 'Edit client' : 'Add client'"
     :style="{ width: '30rem' }"
   >
+    <Message v-if="notice && !client" severity="info" :closable="false" class="mb">{{ notice }}</Message>
     <Message v-if="error" severity="error" :closable="false" class="mb">{{ error }}</Message>
 
     <div v-if="duplicates.length">
@@ -86,6 +121,10 @@ async function save(force = false) {
             @click="visible = false"
           >{{ m.last_name }}, {{ m.first_name }}</router-link>
           <span class="muted"> {{ formatPhone(m.phone) }} {{ m.zipcode }}</span>
+          <Button
+            v-if="linkable" label="Use this client" size="small" text class="use"
+            @click="useExisting(m)"
+          />
         </li>
       </ul>
       <div class="row">
@@ -129,15 +168,38 @@ async function save(force = false) {
         />
       <small v-if="errors.languages" class="problem">{{ errors.languages }}</small>
 
+      <div v-if="!form.laptop_eligibility">
+        <Button
+          type="button" label="Check Laptop ConneCT Eligibility" icon="pi pi-check-square" severity="secondary"
+          outlined @click="showEligibility = true"
+        />
+      </div>
+      <div v-else class="laptop">
+        <div class="laptop-head">
+          <LaptopFlag />
+          <strong>Laptop ConneCT participant</strong>
+          <Button type="button" label="Remove" size="small" text severity="danger" @click="removeFromProgram" />
+        </div>
+        <label for="cf-serial">Laptop serial number</label>
+        <InputText id="cf-serial" v-model="form.laptop_serial" autocomplete="off" maxlength="60" fluid />
+        <small v-if="errors.laptop_serial" class="problem">{{ errors.laptop_serial }}</small>
+        <small v-if="errors.laptop_eligibility" class="problem">{{ errors.laptop_eligibility }}</small>
+      </div>
+
       <div class="row">
         <Button type="submit" :label="client ? 'Save changes' : 'Add client'" :loading="busy" :disabled="!canSave()" />
         <Button type="button" label="Cancel" text severity="secondary" @click="visible = false" />
       </div>
     </form>
   </Dialog>
+
+  <LaptopEligibilityDialog v-model:visible="showEligibility" @eligible="enroll" />
 </template>
 
 <style scoped>
 .matches { padding-left: 1.1rem; margin: 0 0 1rem; }
 .muted { color: #6b7280; font-size: 0.9rem; }
+.laptop { border: 1px solid #fecaca; background: #fef2f2; border-radius: 8px; padding: 0.75rem; display: grid; gap: 0.4rem; }
+.laptop-head { display: flex; align-items: center; gap: 0.5rem; }
+.laptop-head .p-button { margin-left: auto; }
 </style>

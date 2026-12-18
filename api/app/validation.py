@@ -92,6 +92,29 @@ def clean_languages(value) -> list[str]:
             out.append(lang)
     return out
 
+SERIAL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/\-]*")
+
+def clean_laptop_serial(value) -> str | None:
+    """A laptop's serial number, upper-cased so the same laptop is never entered two ways."""
+    text = _text(value, "laptop_serial", required=False, max_len=60)
+    if text is None:
+        return None
+    if not SERIAL_RE.fullmatch(text):
+        raise ValidationError("laptop_serial", "Use only letters, numbers, dashes, dots and slashes.")
+    return text.upper()
+
+LAPTOP_QUESTIONS = ("age_18", "library_card", "assistance_program", "no_home_device")
+
+def clean_laptop_eligibility(value) -> dict[str, bool] | None:
+    """The four Laptop ConneCT eligibility answers. null means no intake was done. Every answer must be yes:
+    a client who is not eligible is simply not enrolled, so there is nothing to save."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != set(LAPTOP_QUESTIONS):
+        raise ValidationError("laptop_eligibility", "Answer all four eligibility questions.")
+    if not all(value[q] is True for q in LAPTOP_QUESTIONS):
+        raise ValidationError("laptop_eligibility", "The client has to meet every eligibility requirement.")
+    return {q: True for q in LAPTOP_QUESTIONS}
 
 CLIENT_CLEANERS = {
     "first_name": _required("first_name", 100),
@@ -100,7 +123,13 @@ CLIENT_CLEANERS = {
     "email": clean_email,
     "zipcode": clean_zipcode,
     "languages": clean_languages,
+    "laptop_eligibility": clean_laptop_eligibility,
+    "laptop_serial": clean_laptop_serial,
 }
+
+def clean_name(field: str):
+    """Cleaner for a required patron's name. Used for someone booked who is not an existing client yet."""
+    return _required(field, 100)
 
 DEVICE_CLEANERS = {
     "device_type": _required("device_type", 50),
@@ -119,10 +148,15 @@ def _clean(data: dict, cleaners: dict, required: tuple[str, ...], partial: bool)
                 raise ValidationError(key, "This field is required.")
     return out
 
-
 def clean_client(data: dict, *, partial: bool) -> dict:
-    return _clean(data, CLIENT_CLEANERS, ("first_name", "last_name"), partial)
-
+    out = _clean(data, CLIENT_CLEANERS, ("first_name", "last_name"), partial)
+    if not partial:
+        # A new client is a Laptop ConneCT participant only with a serial number
+        if out.get("laptop_eligibility") and not out.get("laptop_serial"):
+            raise ValidationError("laptop_serial", "Enter the laptop's serial number.")
+        if not out.get("laptop_eligibility") and out.get("laptop_serial"):
+            raise ValidationError("laptop_serial", "Check the client's Laptop ConneCT eligibility first.")
+    return out
 
 def clean_device(data: dict, *, partial: bool) -> dict:
     return _clean(data, DEVICE_CLEANERS, ("device_type",), partial)

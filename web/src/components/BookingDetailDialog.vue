@@ -7,11 +7,12 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
+import ClientFormDialog from './ClientFormDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import SlotPicker from './SlotPicker.vue'
-import { deleteBooking, getBooking, updateBooking } from '../schedulingApi'
+import { deleteBooking, getBooking, linkBookingClient, updateBooking } from '../schedulingApi'
 import {
-  contactRows, formatBookingTime, navigatorName, schedulingErrorMessage, STATUS_LABELS,
+  bookingClientName, contactRows, formatBookingTime, isUnregistered, navigatorName, schedulingErrorMessage, STATUS_LABELS,
 } from '../lib/scheduling'
 import { useAuth } from '../stores/auth'
 
@@ -27,13 +28,22 @@ const moving = ref(false)
 const newStart = ref(null)
 const confirmDelete = ref(false)
 const askLog = ref(false)
+const creatingClient = ref(false)
+const completeAfterCreate = ref(false)   // the navigator pressed Completed, so the client record comes first
 
-const canEdit = computed(
-  () => auth.canWrite && booking.value &&
-    (auth.user.role === 'admin' || booking.value.tech.tech_id === auth.user.tech_id),
+// Any navigator can reschedule, cancel or delete a colleague's booking; only the navigator booked (or an admin) can
+// record what happened at it (completed or no-show), or reopen a booking that already has an outcome.
+const canEdit = computed(() => auth.canWrite && !!booking.value)
+const canRecordOutcome = computed(
+  () => canEdit.value && (auth.user.role === 'admin' || booking.value.tech.tech_id === auth.user.tech_id),
 )
+const canReopen = computed(() => canRecordOutcome.value || booking.value?.status === 'cancelled')
 const isScheduled = computed(() => booking.value?.status === 'scheduled')
-const rows = computed(() => (booking.value ? contactRows(booking.value.client) : []))
+const unregistered = computed(() => !!booking.value && isUnregistered(booking.value))
+const rows = computed(() => (booking.value && !unregistered.value ? contactRows(booking.value.client) : []))
+const prefill = computed(() => ({
+  first_name: booking.value?.client.first_name ?? '', last_name: booking.value?.client.last_name ?? '',
+}))
 
 watch(() => [visible.value, props.bookingId], async ([open, id]) => {
   booking.value = null
@@ -72,7 +82,30 @@ async function completeAndMaybeLog(logNow) {
   if (logNow && booking.value?.status === 'completed') {
     emit('log', booking.value)
     visible.value = false
+    }
+}
+
+// The appointment is with someone who is not a client yet, so the record has to exist before it can be completed.
+function startComplete() {
+  if (unregistered.value) {
+    completeAfterCreate.value = true
+    creatingClient.value = true
+  } else {
+    askLog.value = true
   }
+}
+
+function startCreateClient() {
+  completeAfterCreate.value = false
+  creatingClient.value = true
+}
+
+// The client record now exists (just created, or an existing one picked from a possible duplicate): attach it.
+async function onClientReady(client) {
+  const carryOn = completeAfterCreate.value
+  completeAfterCreate.value = false
+  await run(() => linkBookingClient(booking.value.booking_id, client.client_id))
+  if (carryOn && booking.value && !isUnregistered(booking.value)) askLog.value = true
 }
 
 const setStatus = (status) => run(() => updateBooking(booking.value.booking_id, { status }))
@@ -88,16 +121,22 @@ const remove = () => run(async () => {
     <Message v-if="error" severity="error" :closable="false" class="mb">{{ error }}</Message>
     <template v-if="booking">
       <h3 class="name">
-        <router-link :to="{ name: 'client', params: { id: booking.client.client_id } }">
-          {{ booking.client.first_name }} {{ booking.client.last_name }}
+        <router-link v-if="!unregistered" :to="{ name: 'client', params: { id: booking.client.client_id } }">
+          {{ bookingClientName(booking) }}
         </router-link>
+        <span v-else>{{ bookingClientName(booking) }}</span>
         <Tag :value="STATUS_LABELS[booking.status]" :severity="isScheduled ? 'info' : 'secondary'" />
+        <Tag v-if="unregistered" value="No client record yet" severity="warn" />
       </h3>
       <p>
         {{ formatBookingTime(booking.starts_at) }} with {{ navigatorName(booking.tech) }}
         <template v-if="booking.location">at {{ booking.location.name }}</template>
       </p>
-      <dl class="contact">
+      <p v-if="unregistered" class="muted">
+        Not a client yet, so there are no contact details and no emails are sent. Create their client record
+        during the appointment; it is needed before the appointment can be marked completed.
+      </p>
+      <dl v-else class="contact">
         <template v-for="row in rows" :key="row.label">
           <dt>{{ row.label }}</dt>
           <dd>{{ row.value }}</dd>
@@ -120,15 +159,22 @@ const remove = () => run(async () => {
       <template v-if="canEdit && booking && !moving">
         <Button v-if="isScheduled" label="Reschedule" text @click="moving = true" />
         <Button v-if="isScheduled" label="Cancel appointment" text severity="secondary" :loading="busy" @click="setStatus('cancelled')" />
-        <Button v-if="isScheduled" label="No-show" text severity="secondary" :loading="busy" @click="setStatus('no_show')" />
-        <Button v-if="isScheduled" label="Completed" text :loading="busy" @click="askLog = true" />
-        <Button v-if="!isScheduled" label="Reopen" text :loading="busy" @click="setStatus('scheduled')" />
+        <Button v-if="isScheduled && canRecordOutcome" label="No-show" text severity="secondary" :loading="busy" @click="setStatus('no_show')" />
+        <Button v-if="isScheduled && unregistered" label="Create client record" text :loading="busy" @click="startCreateClient" />
+        <Button v-if="isScheduled && canRecordOutcome" label="Completed" text :loading="busy" @click="startComplete" />
+        <Button v-if="!isScheduled && canReopen" label="Reopen" text :loading="busy" @click="setStatus('scheduled')" />
         <Button label="Delete" text severity="danger" @click="confirmDelete = true" />
       </template>
       <Button label="Close" severity="secondary" @click="visible = false" />
       </div>
     </template>
   </Dialog>
+
+  <ClientFormDialog
+    v-model:visible="creatingClient" :prefill="prefill" linkable
+    :notice="completeAfterCreate ? 'Add this person as a client before marking the appointment completed.' : 'Add this person as a client. Their email is used for follow-up emails.'"
+    @saved="onClientReady"
+  />
 
   <Dialog v-model:visible="askLog" modal header="Appointment completed" :style="{ width: '26rem', maxWidth: '95vw' }">
     <p>Would you like to log this appointment now, or do it later?</p>

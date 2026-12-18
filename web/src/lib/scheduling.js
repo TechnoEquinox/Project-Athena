@@ -29,7 +29,17 @@ export const formatSlot = (iso) =>
 export const formatBookingTime = (iso) =>
   new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 
+
 export const navigatorName = (t) => `${t.first_name} ${t.last_name}`
+
+/** True for a booking made for someone who has no client record yet (the server sends client_id: null). */
+export const isUnregistered = (booking) => booking.client.client_id == null
+
+/** The person's name for a booking. Once the saved name of someone who never became a client is erased, it is blank. */
+export function bookingClientName(booking) {
+  const name = `${booking.client.first_name} ${booking.client.last_name}`.trim()
+  return name || 'Unregistered client'
+}
 
 export function colorMap(navigators) {
   return Object.fromEntries(navigators.map((n) => [n.tech_id, n.color]))
@@ -39,15 +49,16 @@ export function colorMap(navigators) {
 export function toCalendarEvents(bookings, colors) {
   return bookings.map((b) => {
     const color = colors[b.tech.tech_id] ?? '#64748b'
+    const unregistered = isUnregistered(b)
     return {
       id: String(b.booking_id),
-      title: `${b.client.first_name} ${b.client.last_name} · ${b.tech.first_name}`,
+      title: `${bookingClientName(b)}${unregistered ? ' (new)' : ''} · ${b.tech.first_name}`,
       start: b.starts_at,
       end: b.ends_at,
       backgroundColor: color,
       borderColor: color,
-      classNames: b.status === 'scheduled' ? [] : [`booking-${b.status}`],
-      extendedProps: { status: b.status, techId: b.tech.tech_id },
+      classNames: [...(b.status === 'scheduled' ? [] : [`booking-${b.status}`]), ...(unregistered ? ['booking-unregistered'] : [])],
+      extendedProps: { status: b.status, techId: b.tech.tech_id, unregistered },
     }
   })
 }

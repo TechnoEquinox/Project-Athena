@@ -252,8 +252,7 @@ def test_admin_must_name_the_tech(client, admin, s, configured):
     assert book(client, admin.csrf, at(9), s.ada).status_code == 400
 
 
-def test_a_navigator_books_for_themselves_only(app, client, s):
-    admin = login_as(app, client, "admin")
+def test_a_navigator_books_for_themselves_or_any_other_navigator(app, client, admin, s, configured):
     client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
     nav = login_as(app, client, "navigator")
     with app.app_context():
@@ -262,8 +261,17 @@ def test_a_navigator_books_for_themselves_only(app, client, s):
         from app.models import AvailabilityWindow
         db.session.add(AvailabilityWindow(tech_id=nav.tech_id, weekday=0, start_time=time(9), end_time=time(12)))
         db.session.commit()
-    assert book(client, nav.csrf, at(9), s.ada).status_code == 201          # defaults to own tech
-    assert book(client, nav.csrf, at(10), s.ada, s.pat).status_code == 403   # someone else's
+    own = book(client, nav.csrf, at(9), s.ada)                                  # no tech named: defaults to their own
+    assert own.status_code == 201 and own.get_json()["booking"]["tech"]["tech_id"] == nav.tech_id
+    assert book(client, nav.csrf, at(9, 30), s.ada, nav.tech_id).status_code == 201   # naming themselves
+    other = book(client, nav.csrf, at(10), s.ada, s.pat)                        # someone else's schedule
+    assert other.status_code == 201 and other.get_json()["booking"]["tech"]["tech_id"] == s.pat
+
+
+def test_a_navigator_still_needs_an_offered_slot_on_another_schedule(app, client, admin, s, configured):
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
+    nav = login_as(app, client, "navigator")
+    assert book(client, nav.csrf, at(15), s.ada, s.pat).status_code == 409
 
 
 def test_booking_audit_has_names_not_values(app, client, admin, s, configured):
@@ -314,15 +322,63 @@ def test_delete_hides_the_booking_and_frees_the_slot(client, admin, s, configure
     assert book(client, admin.csrf, at(9), s.bare, s.pat).status_code == 201
 
 
-def test_a_navigator_cannot_change_anothers_booking(app, client, s, configured):
+def _others_booking(app, s, *, status="scheduled"):
+    with app.app_context():
+        b = Booking(client_id=s.ada, tech_id=s.pat, starts_at=at(9), ends_at=at(9, 30), status=status)
+        db.session.add(b)
+        db.session.commit()
+        return b.booking_id
+
+
+def test_a_navigator_can_reschedule_another_navigators_booking(app, client, s, configured):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s)
+    resp = api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"starts_at": iso(at(10))})
+    assert resp.status_code == 200 and resp.get_json()["booking"]["tech"]["tech_id"] == s.pat
+    assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"notes": "x"}).status_code == 200
+
+
+def test_a_navigator_can_cancel_reopen_and_delete_another_navigators_booking(app, client, s, configured):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s)
+    url = f"{BASE}/bookings/{bid}"
+    assert api(client, nav.csrf, "PATCH", url, {"status": "cancelled"}).status_code == 200
+    assert api(client, nav.csrf, "PATCH", url, {"status": "scheduled"}).status_code == 200
+    assert api(client, nav.csrf, "DELETE", url).status_code == 200
+    assert api(client, nav.csrf, "GET", url).status_code == 404
+
+
+@pytest.mark.parametrize("status", ["completed", "no_show"])
+def test_only_the_booked_navigator_can_record_the_outcome(app, client, s, configured, status):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s)
+    resp = api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": status})
+    assert resp.status_code == 403 and resp.get_json() == {"error": "forbidden_field", "field": "status"}
+
+
+@pytest.mark.parametrize("status", ["completed", "no_show"])
+def test_another_navigator_cannot_reopen_a_recorded_outcome(app, client, s, configured, status):
+    nav = login_as(app, client, "navigator")
+    bid = _others_booking(app, s, status=status)
+    for new in ("scheduled", "cancelled"):
+        assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": new}).status_code == 403
+
+
+def test_a_navigator_can_complete_their_own_booking(app, client, s):
+    admin = login_as(app, client, "admin")
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
     nav = login_as(app, client, "navigator")
     with app.app_context():
-        b = Booking(client_id=s.ada, tech_id=s.pat, starts_at=at(9), ends_at=at(9, 30))
+        b = Booking(client_id=s.ada, tech_id=nav.tech_id, starts_at=at(9), ends_at=at(9, 30))
         db.session.add(b)
         db.session.commit()
         bid = b.booking_id
-    assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"notes": "x"}).status_code == 403
-    assert api(client, nav.csrf, "DELETE", f"{BASE}/bookings/{bid}").status_code == 403
+    assert api(client, nav.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "completed"}).status_code == 200
+
+
+def test_an_admin_can_complete_anyones_booking(app, client, admin, s, configured):
+    bid = _others_booking(app, s)
+    assert api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "completed"}).status_code == 200
 
 
 def test_calendar_feed_filters_by_navigator_and_range(client, admin, s, configured):
@@ -531,3 +587,156 @@ def test_a_manager_can_read_a_clients_upcoming_appointments(app, client, s, conf
 
 def test_upcoming_needs_a_login(client, s):
     assert client.get(f"{BASE}/clients/{s.ada}/bookings").status_code == 401
+
+# ---------- booking someone who is not a client yet ----------
+
+def guest(client, token, start, tech_id, first="Jo", last="Newcomer", **extra):
+    body = {"guest_first_name": first, "guest_last_name": last, "starts_at": iso(start), "tech_id": tech_id, **extra}
+    return api(client, token, "POST", f"{BASE}/bookings", body)
+
+
+def test_a_booking_can_be_made_for_someone_who_is_not_a_client_yet(client, admin, s, configured):
+    resp = guest(client, admin.csrf, at(9), s.pat, notes="walk-in next week")
+    assert resp.status_code == 201
+    booking = resp.get_json()["booking"]
+    assert booking["client"] == {
+        "client_id": None, "first_name": "Jo", "last_name": "Newcomer", "phone": None, "email": None, "languages": [],
+    }
+    assert booking["notes"] == "walk-in next week"
+
+
+def test_such_a_booking_shows_on_the_calendar_and_in_the_detail(client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    feed_rows = api(client, admin.csrf, "GET", feed(at(0), at(23))).get_json()["bookings"]
+    assert [(b["booking_id"], b["client"]["client_id"], b["client"]["first_name"]) for b in feed_rows] == [(bid, None, "Jo")]
+    assert api(client, admin.csrf, "GET", f"{BASE}/bookings/{bid}").get_json()["booking"]["client"]["last_name"] == "Newcomer"
+
+
+def test_such_a_booking_still_holds_its_slot(client, admin, s, configured):
+    guest(client, admin.csrf, at(9), s.pat)
+    assert book(client, admin.csrf, at(9), s.ada, s.pat).status_code == 409
+    slots = api(client, admin.csrf, "GET", f"{BASE}/slots?tech_id={s.pat}&date={MONDAY.isoformat()}").get_json()["slots"]
+    assert iso(at(9)) not in slots
+
+
+@pytest.mark.parametrize("body", [
+    {"guest_first_name": "Jo"},                                              # a last name is needed too
+    {"guest_last_name": "Newcomer"},
+    {"guest_first_name": " ", "guest_last_name": "Newcomer"},
+    {"guest_first_name": "Jo", "guest_last_name": "x" * 101},
+    {"guest_first_name": "Jo", "guest_last_name": "Newcomer", "client_id": 1},   # a client or a name, not both
+    {},                                                                      # neither
+])
+def test_a_booking_needs_a_client_or_a_full_name(client, admin, s, configured, body):
+    resp = api(client, admin.csrf, "POST", f"{BASE}/bookings", {"starts_at": iso(at(9)), "tech_id": s.pat, **body})
+    assert resp.status_code == 400
+
+
+def test_the_name_cannot_be_edited_afterwards(client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    resp = api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"guest_first_name": "Al"})
+    assert resp.status_code == 400
+
+
+def test_guest_booking_audit_names_fields_only(app, client, admin, s, configured):
+    guest(client, admin.csrf, at(9), s.pat, first="Zebediah", last="Quux")
+    with app.app_context():
+        row = db.session.scalar(select(AuditLog).where(AuditLog.action == "booking_created"))
+        assert "Zebediah" not in str(row.detail) and "Quux" not in str(row.detail)
+        assert "guest_name" in row.detail["fields"]
+
+
+def test_a_navigator_can_book_someone_new_on_anothers_schedule(app, client, admin, s, configured):
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
+    nav = login_as(app, client, "navigator")
+    assert guest(client, nav.csrf, at(9), s.pat).status_code == 201
+
+
+def test_a_booking_without_a_client_cannot_be_completed(client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    resp = api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "completed"})
+    assert resp.status_code == 409 and resp.get_json()["error"] == "client_required"
+    got = api(client, admin.csrf, "GET", f"{BASE}/bookings/{bid}").get_json()["booking"]
+    assert got["status"] == "scheduled"
+
+
+@pytest.mark.parametrize("status", ["cancelled", "no_show"])
+def test_a_booking_without_a_client_can_still_be_cancelled_or_marked_no_show(client, admin, s, configured, status):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    assert api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": status}).status_code == 200
+
+
+def test_a_booking_without_a_client_can_be_rescheduled(client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    resp = api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"starts_at": iso(at(10))})
+    assert resp.status_code == 200 and resp.get_json()["booking"]["client"]["first_name"] == "Jo"
+
+
+def test_linking_a_client_record_then_completing(client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    resp = api(client, admin.csrf, "PUT", f"{BASE}/bookings/{bid}/client", {"client_id": s.ada})
+    assert resp.status_code == 200
+    person = resp.get_json()["booking"]["client"]
+    assert person["client_id"] == s.ada and person["first_name"] == "Ada" and person["email"] == "ada@example.org"
+    assert api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "completed"}).status_code == 200
+
+
+def test_linking_clears_the_saved_name(app, client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    api(client, admin.csrf, "PUT", f"{BASE}/bookings/{bid}/client", {"client_id": s.ada})
+    with app.app_context():
+        b = db.session.get(Booking, bid)
+        assert (b.client_id, b.guest_first_name, b.guest_last_name) == (s.ada, None, None)
+    assert "booking_client_linked" in audit_actions(app)
+
+
+def test_the_new_client_shows_the_booking_on_their_page(client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    api(client, admin.csrf, "PUT", f"{BASE}/bookings/{bid}/client", {"client_id": s.ada})
+    # at() is in 2030, so it is upcoming
+    got = api(client, admin.csrf, "GET", f"{BASE}/clients/{s.ada}/bookings").get_json()["bookings"]
+    assert [b["booking_id"] for b in got] == [bid]
+
+
+def test_a_booking_can_only_be_linked_once_and_to_a_real_client(client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    url = f"{BASE}/bookings/{bid}/client"
+    assert api(client, admin.csrf, "PUT", url, {"client_id": 999999}).status_code == 400
+    assert api(client, admin.csrf, "PUT", url, {"client_id": s.ada}).status_code == 200
+    again = api(client, admin.csrf, "PUT", url, {"client_id": s.bare})
+    assert again.status_code == 409 and again.get_json()["error"] == "already_linked"
+    with_client = book(client, admin.csrf, at(10), s.ada, s.pat).get_json()["booking"]["booking_id"]
+    assert api(client, admin.csrf, "PUT", f"{BASE}/bookings/{with_client}/client", {"client_id": s.bare}).status_code == 409
+
+
+@pytest.mark.parametrize("body", [{}, {"client_id": "x"}, {"client_id": 1, "extra": 1}, [1]])
+def test_bad_link_requests_are_refused(client, admin, s, configured, body):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    assert api(client, admin.csrf, "PUT", f"{BASE}/bookings/{bid}/client", body).status_code == 400
+
+
+def test_any_navigator_can_link_a_client_but_a_manager_cannot(app, client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    url = f"{BASE}/bookings/{bid}/client"
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
+    mgr = login_as(app, client, "manager")
+    assert api(client, mgr.csrf, "PUT", url, {"client_id": s.ada}).status_code == 403
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": mgr.csrf})
+    nav = login_as(app, client, "navigator")
+    assert api(client, nav.csrf, "PUT", url, {"client_id": s.ada}).status_code == 200
+
+
+def test_deleting_a_booking_erases_the_saved_name(app, client, admin, s, configured):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    assert api(client, admin.csrf, "DELETE", f"{BASE}/bookings/{bid}").status_code == 200
+    with app.app_context():
+        b = db.session.get(Booking, bid)
+        assert b.deleted_at is not None and (b.guest_first_name, b.guest_last_name) == (None, None)
+
+
+def test_a_manager_sees_such_a_booking_without_contact_fields_on_the_feed(app, client, admin, s, configured):
+    guest(client, admin.csrf, at(9), s.pat)
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": admin.csrf})
+    mgr = login_as(app, client, "manager")
+    rows_ = api(client, mgr.csrf, "GET", feed(at(0), at(23))).get_json()["bookings"]
+    assert rows_[0]["client"] == {"client_id": None, "first_name": "Jo", "last_name": "Newcomer"}

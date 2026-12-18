@@ -82,3 +82,14 @@
 - Updated dependency *cryptography* from **51.0.0** to **51.0.1**
 - Updated dependency *chart.js* from **4.6.2** to **4.6.3**
 - Updated dependency *vite* from **8.4.1** to **8.4.2**
+
+## v0.9.2
+- Digital Navigators can now book appointments on any other Digital Navigator's schedule. When booking, the "Digital Navigator" box now shows for navigators too (not admin only). By default, the current default is set to the signed in tech record of the user.
+- Digital Navigators can now reschedule, cancel, reopen a canceled appointment, and delete appointments booked on another Digital Navigator's schedule. Marking an appointment Completed or No-show is still limited to the Digital Navigator the appointment is booked with (and admins).
+- Appointments can now be booked for someone who is not a client yet, by name. Athena sends them no emails until their client record exists. These appointments show on the calendar with a dashed outline and "(new)", and their details have a "Create client record" button. The record has to be created before the appointment can be marked Completed, which also means before it is logged. Once the record is added, the 24-hour reminder is queued if it is still ahead, and the follow-up email goes out 24 hours after the appointment is marked completed, as usual
+- The name saved for someone who never becomes a client is erased when the booking is deleted, and 30 days after the appointment date otherwise (the nightly purge does this)
+- Clients can now be marked as taking part in the Laptop ConneCT program. In the client form, "Check Laptop ConneCT Eligibility" opens an eligibility checklist. Athena confirms the client is eligible and asks for the laptop's serial number. Client get a red laptop flag on their page, with the serial number, the date the intake was done and the answers.
+- The dashboard has a new "Generate Laptop ConneCT Report" button, on the right across from the calls-waiting button. It downloads a CSV of every Laptop ConneCT participant: name, email and phone (when they have them), intake date, serial number and the four eligibility answers. Because it holds client details, each download is recorded in the audit log (who, and how many rows). 
+- Reformatted the "calls waiting for a response" button on the Dashboard.
+- Fixed an issue with the dashboard's custom date range not allowing the user to select the end date of the custom range.
+- Marking a client as a Laptop ConneCT participant now also adds the program's laptop to their devices automatically.

@@ -13,7 +13,7 @@ from app.extensions import db
 from app.models import (
     Appointment, AppUser, AuditLog, CallLog, Client, ClientDevice, Tech, appointment_device,
 )
-from app.retention import DEFAULT_RETENTION_DAYS, purge_deleted
+from app.retention import DEFAULT_RETENTION_DAYS, erase_guest_names, purge_deleted
 
 PASSWORD = "correct horse battery"
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
@@ -398,3 +398,34 @@ def test_restore_device_not_found_cases(app, client, csrf):
     assert api(client, csrf, "POST", device_url(mine, other_removed)).status_code == 404   # wrong client
     assert api(client, csrf, "POST", device_url(mine, theirs.device)).status_code == 404   # not removed
     assert api(client, csrf, "POST", device_url(mine, 9999)).status_code == 404
+
+# ---------- names saved for people who never became clients ----------
+
+def _guest_booking(app, starts_at, *, tech_id, client_id=None, name=("Jo", "Newcomer")):
+    from app.models import Booking
+    with app.app_context():
+        b = Booking(client_id=client_id, tech_id=tech_id, starts_at=starts_at, ends_at=starts_at + timedelta(minutes=30),
+                    guest_first_name=None if client_id else name[0], guest_last_name=None if client_id else name[1])
+        db.session.add(b)
+        db.session.commit()
+        return b.booking_id
+
+
+def test_old_guest_names_are_erased_and_recent_ones_kept(app):
+    from app.models import Booking, Tech
+    with app.app_context():
+        tech = Tech(first_name="Pat", last_name="Lee", start_date=NOW.date())
+        db.session.add(tech)
+        db.session.commit()
+        tid = tech.tech_id
+    old = _guest_booking(app, NOW - timedelta(days=31), tech_id=tid)
+    recent = _guest_booking(app, NOW - timedelta(days=5), tech_id=tid)
+    upcoming = _guest_booking(app, NOW + timedelta(days=5), tech_id=tid)
+    with app.app_context():
+        assert erase_guest_names(NOW, 30) == 1
+        db.session.commit()
+        assert db.session.get(Booking, old).guest_first_name is None
+        assert db.session.get(Booking, old).guest_last_name is None
+        assert db.session.get(Booking, recent).guest_first_name == "Jo"
+        assert db.session.get(Booking, upcoming).guest_first_name == "Jo"
+        assert erase_guest_names(NOW, 30) == 0

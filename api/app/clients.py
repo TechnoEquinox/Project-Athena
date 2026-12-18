@@ -1,17 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Connor Bailey
 
+import csv
+import io
 import re
+from zoneinfo import ZoneInfo
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 from sqlalchemy import func, or_, select, update
 
 from . import audit
+from . import reporting as rp
 from .auth import clock
 from .auth.middleware import roles_required
 from .extensions import db
 from .models import Appointment, Booking, CallLog, Client, ClientDevice
-from .validation import MAX_ID, ValidationError, clean_client, clean_device
+from .validation import LAPTOP_QUESTIONS, MAX_ID, ValidationError, clean_client, clean_device
 
 bp = Blueprint("clients", __name__, url_prefix="/api/clients")
 
@@ -47,15 +51,33 @@ def _client_json(c: Client, devices=None) -> dict:
         "email": c.email,
         "zipcode": c.zipcode,
         "languages": list(c.languages or []),
+        "laptop_connect": bool(c.laptop_connect),
         "created_at": c.created_at.isoformat(),
     }
-    if devices is not None:
+    
+    if devices is not None:   # the detail view: the serial number is not sent with every row of a list
+        data["laptop_serial"] = c.laptop_serial
+        data["laptop_intake_at"] = c.laptop_intake_at.isoformat() if c.laptop_intake_at else None
+        data["laptop_eligibility"] = (
+            {q: bool(getattr(c, "laptop_" + q)) for q in LAPTOP_QUESTIONS} if c.laptop_connect else None
+        )
         data["devices"] = [_device_json(d) for d in devices]
     return data
 
 
 def _device_json(d: ClientDevice) -> dict:
     return {"device_id": d.device_id, "device_type": d.device_type, "description": d.description}
+
+
+def _serial_in_use(serial: str, *, except_client_id: int | None = None) -> bool:
+    stmt = Client.active().where(func.upper(Client.laptop_serial) == serial)
+    if except_client_id is not None:
+        stmt = stmt.where(Client.client_id != except_client_id)
+    return db.session.scalar(stmt.limit(1)) is not None
+
+
+def _serial_taken():
+    return _invalid(ValidationError("laptop_serial", "This serial number is already assigned to another client."))
 
 
 def _get_client(client_id: int) -> Client | None:
@@ -142,6 +164,54 @@ def list_clients():
     return jsonify(clients=[_client_json(c) for c in rows], total=total, limit=limit, offset=offset)
 
 
+LAPTOP_REPORT_HEADER = [
+    "First name", "Last name", "Email", "Phone", "Intake date", "Serial number",
+    "Question 1: Be at least 18 years old",
+    "Question 2: Have a valid library card from the same municipality as the distributing library",
+    "Question 3: Participate in a qualifying state or federal assistance program",
+    "Question 4: Not have access to a comparable device at home already",
+]
+
+
+def _yes_no(value) -> str:
+    return "Yes" if value else "No"
+
+
+@bp.get("/laptop-report")
+@roles_required(*READERS)
+def laptop_report():
+    """Every current Laptop ConneCT participant as a CSV, oldest intake first. It holds names and contact details, so
+    each download is logged (who and how many rows, nothing else)."""
+    tz = ZoneInfo(current_app.config.get("LIBRARY_TIMEZONE", "America/New_York"))
+    rows = db.session.scalars(
+        Client.active().where(Client.laptop_connect.is_(True))
+        .order_by(Client.laptop_intake_at, Client.last_name, Client.first_name, Client.client_id)
+    ).all()
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(LAPTOP_REPORT_HEADER)
+    for c in rows:
+        writer.writerow([rp.csv_cell(value) for value in (
+            c.first_name, c.last_name, c.email, _format_phone(c.phone),
+            c.laptop_intake_at.astimezone(tz).date().isoformat(), c.laptop_serial,
+            _yes_no(c.laptop_age_18), _yes_no(c.laptop_library_card),
+            _yes_no(c.laptop_assistance_program), _yes_no(c.laptop_no_home_device),
+        )])
+
+    audit.record("laptop_report_exported", actor=_actor(), target_type="client", detail={"rows": len(rows)})
+    db.session.commit()
+    response = Response("\ufeff" + buffer.getvalue(), mimetype="text/csv")   # BOM: Excel reads accents correctly
+    today = clock.now().astimezone(tz).date().isoformat()
+    response.headers["Content-Disposition"] = f'attachment; filename="athena-laptop-connect-{today}.csv"'
+    return response
+
+
+def _format_phone(value: str | None) -> str:
+    match = re.fullmatch(r"(\d{3})(\d{3})(\d{4})", value or "")
+    return f"({match[1]}) {match[2]}-{match[3]}" if match else (value or "")
+
+
 @bp.get("/<int:client_id>")
 @roles_required(*READERS)
 def get_client(client_id):
@@ -165,6 +235,9 @@ def create_client():
         fields = clean_client(data, partial=False)
     except ValidationError as exc:
         return _invalid(exc)
+    if fields.get("laptop_serial") and _serial_in_use(fields["laptop_serial"]):
+        return _serial_taken()
+    fields.update(_laptop_columns(fields.pop("laptop_eligibility", None), fields.get("laptop_serial"), None))
 
     duplicates = Client.active().where(
         func.lower(Client.first_name) == fields["first_name"].lower(),
@@ -184,9 +257,12 @@ def create_client():
     db.session.add(client)
     db.session.flush()
     extra = {"forced_duplicate": True} if matches else {}
-    _audit_fields("client_created", client, [k for k, v in fields.items() if v not in (None, [])], **extra)
+    names = [k for k, v in fields.items() if v not in (None, [], False) and k not in LAPTOP_DERIVED]
+    _audit_fields("client_created", client, names, **extra)
+    if client.laptop_connect:
+        _add_laptop_connect_device(client)
     db.session.commit()
-    return jsonify(client=_client_json(client, [])), 201
+    return jsonify(client=_client_json(client, _devices_of(client.client_id))), 201
 
 
 @bp.patch("/<int:client_id>")
@@ -203,13 +279,84 @@ def update_client(client_id):
     except ValidationError as exc:
         return _invalid(exc)
 
-    changed = [k for k, v in fields.items() if getattr(client, k) != v]
+    if "laptop_eligibility" in fields or "laptop_serial" in fields:
+        try:
+            fields.update(_laptop_changes(client, fields))
+            fields.pop("laptop_eligibility", None)
+        except ValidationError as exc:
+            return _invalid(exc)
+
+    was_participant = client.laptop_connect
+    changed = [k for k, v in fields.items() if getattr(client, k) != v and k not in LAPTOP_DERIVED]
     for key in changed:
         setattr(client, key, fields[key])
+    for key in LAPTOP_DERIVED:   # the intake answers and date move together with the flag
+        if key in fields:
+                        setattr(client, key, fields[key])
     if changed:
         _audit_fields("client_updated", client, changed)
+    if client.laptop_connect and not was_participant:
+        _add_laptop_connect_device(client)
     db.session.commit()
     return jsonify(client=_client_json(client, _devices_of(client_id)))
+
+# Every Laptop ConneCT laptop is the same model, so a participant has it added to their device list 
+LAPTOP_CONNECT_DEVICE = {"device_type": "Laptop", "description": "Dell Pro 16 (Laptop ConneCT)"}
+
+def _add_laptop_connect_device(client: Client) -> None:
+    """Record the program's laptop in the client's devices, unless it is already there (for example, they left the
+    program and joined again)."""
+    already = db.session.scalar(
+        select(ClientDevice.device_id).where(
+            ClientDevice.client_id == client.client_id, ClientDevice.deleted_at.is_(None),
+            ClientDevice.device_type == LAPTOP_CONNECT_DEVICE["device_type"],
+            ClientDevice.description == LAPTOP_CONNECT_DEVICE["description"],
+        ).limit(1)
+    )
+    if already is not None:
+        return
+    device = ClientDevice(client_id=client.client_id, **LAPTOP_CONNECT_DEVICE)
+    db.session.add(device)
+    db.session.flush()
+    _audit_fields("device_added", client, list(LAPTOP_CONNECT_DEVICE), device_id=device.device_id, laptop_connect=True)
+
+LAPTOP_DERIVED = (
+    "laptop_intake_at", "laptop_age_18", "laptop_library_card", "laptop_assistance_program", "laptop_no_home_device",
+)
+
+
+def _laptop_columns(eligibility: dict | None, serial: str | None, existing_intake) -> dict:
+    """The Laptop ConneCT columns for a client. They always move together: a participant has a serial number, an
+    intake date (kept if they were already enrolled) and all four eligibility answers. Anyone else has none."""
+    if not eligibility:
+        return {
+            "laptop_connect": False, "laptop_serial": None, "laptop_intake_at": None,
+            **{"laptop_" + q: None for q in LAPTOP_QUESTIONS},
+        }
+    return {
+        "laptop_connect": True, "laptop_serial": serial, "laptop_intake_at": existing_intake or clock.now(),
+        **{"laptop_" + q: True for q in LAPTOP_QUESTIONS},
+    }
+
+
+def _laptop_changes(client: Client, fields: dict) -> dict:
+    """What an edit does to the Laptop ConneCT fields. Sending laptop_eligibility null un-marks the client. Sending
+    the answers (all yes) marks them, which needs a serial number. A serial alone changes the laptop of someone who
+    is already a participant."""
+    if "laptop_eligibility" in fields:
+        eligibility = fields["laptop_eligibility"]
+    else:
+        eligibility = {q: True for q in LAPTOP_QUESTIONS} if client.laptop_connect else None
+    if not eligibility:
+        if fields.get("laptop_serial"):
+            raise ValidationError("laptop_serial", "Check the client's Laptop ConneCT eligibility first.")
+        return _laptop_columns(None, None, None)
+    serial = fields.get("laptop_serial") or client.laptop_serial
+    if not serial:
+        raise ValidationError("laptop_serial", "Enter the laptop's serial number.")
+    if serial != client.laptop_serial and _serial_in_use(serial, except_client_id=client.client_id):
+        raise ValidationError("laptop_serial", "This serial number is already assigned to another client.")
+    return _laptop_columns(eligibility, serial, client.laptop_intake_at)
 
 
 @bp.delete("/<int:client_id>")

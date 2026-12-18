@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrf } from './api'
 import {
   createBooking, deleteBooking, getBooking, listAvailability, listBookings, listClientBookings, listNavigators,
-  listSlots, saveAvailability, updateBooking, createTimeOff, deleteTimeOff, listTimeOff, updateTimeOff,
+  linkBookingClient, listSlots, saveAvailability, updateBooking, createTimeOff, deleteTimeOff, listTimeOff, updateTimeOff,
 } from './schedulingApi'
 
 const reply = (status, body) =>
@@ -31,6 +31,22 @@ describe('scheduling API', () => {
     fetchMock.mockReturnValue(reply(201, { booking: { booking_id: 5 } }))
     await createBooking({ client_id: 1, starts_at: '2030-01-07T14:00:00Z', location_id: 3 })
     expect(JSON.parse(options().body)).toEqual({ client_id: 1, starts_at: '2030-01-07T14:00:00Z', location_id: 3 })
+  })
+
+  it('books someone by name when they are not a client yet', async () => {
+    fetchMock.mockReturnValue(reply(201, { booking: { booking_id: 6 } }))
+    await createBooking({ guest_first_name: 'Jo', guest_last_name: 'Newcomer', starts_at: '2030-01-07T14:00:00Z' })
+    expect(JSON.parse(options().body)).toEqual({
+      guest_first_name: 'Jo', guest_last_name: 'Newcomer', starts_at: '2030-01-07T14:00:00Z',
+    })
+  })
+
+  it('attaches a client record to a booking', async () => {
+    fetchMock.mockReturnValue(reply(200, { booking: { booking_id: 6, client: { client_id: 12 } } }))
+    expect(await linkBookingClient(6, 12)).toEqual({ booking_id: 6, client: { client_id: 12 } })
+    expect(url()).toBe('/api/scheduling/bookings/6/client')
+    expect(options().method).toBe('PUT')
+    expect(JSON.parse(options().body)).toEqual({ client_id: 12 })
   })
 
   it('lists and saves availability', async () => {

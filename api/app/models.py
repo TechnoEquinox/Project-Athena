@@ -41,7 +41,23 @@ class Tech(db.Model):
 
 class Client(SoftDeleteMixin,db.Model):
     __tablename__ = "client"
-
+    __table_args__ = (
+        # A Laptop ConneCT participant has a serial number, an intake date and all four eligibility answers marked
+        # yes. Anyone else has none of these.
+        CheckConstraint(
+            "(laptop_connect AND laptop_serial IS NOT NULL AND laptop_intake_at IS NOT NULL"
+            " AND laptop_age_18 AND laptop_library_card AND laptop_assistance_program AND laptop_no_home_device)"
+            " OR (NOT laptop_connect AND laptop_serial IS NULL AND laptop_intake_at IS NULL"
+            " AND laptop_age_18 IS NULL AND laptop_library_card IS NULL"
+            " AND laptop_assistance_program IS NULL AND laptop_no_home_device IS NULL)",
+            name="laptop_fields_match",
+        ),
+        # One laptop belongs to one client at a time. Deleted clients do not hold on to their laptop.
+        Index(
+            "uq_client_laptop_serial", text("upper(laptop_serial)"), unique=True,
+            postgresql_where=text("laptop_serial IS NOT NULL AND deleted_at IS NULL"),
+        ),
+    )
     client_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     first_name: Mapped[str] = mapped_column(Text)
     last_name: Mapped[str] = mapped_column(Text)
@@ -49,6 +65,13 @@ class Client(SoftDeleteMixin,db.Model):
     email: Mapped[str | None] = mapped_column(Text)
     zipcode: Mapped[str | None] = mapped_column(Text)
     languages: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    laptop_connect: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))   # Laptop ConneCT participant
+    laptop_serial: Mapped[str | None] = mapped_column(Text)
+    laptop_intake_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # when eligibility was checked
+    laptop_age_18: Mapped[bool | None] = mapped_column(Boolean)
+    laptop_library_card: Mapped[bool | None] = mapped_column(Boolean)
+    laptop_assistance_program: Mapped[bool | None] = mapped_column(Boolean)
+    laptop_no_home_device: Mapped[bool | None] = mapped_column(Boolean)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -257,6 +280,11 @@ class Booking(SoftDeleteMixin, db.Model):
         CheckConstraint(
             "status IN ('scheduled', 'completed', 'no_show', 'cancelled')", name="status_valid"
         ),
+        # Someone not in Athena yet is booked by name only. Once linked to a client record, the name is cleared.
+        CheckConstraint(
+            "client_id IS NULL OR (guest_first_name IS NULL AND guest_last_name IS NULL)",
+            name="guest_name_only_without_client",
+        ),
         CheckConstraint("ends_at > starts_at", name="ends_after_start"),
         # Backstop for two people booking the same slot at the same instant.
         Index(
@@ -266,7 +294,10 @@ class Booking(SoftDeleteMixin, db.Model):
     )
 
     booking_id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
-    client_id: Mapped[int] = mapped_column(ForeignKey("client.client_id", ondelete="CASCADE"), index=True)
+    # Null until the navigator creates the client record, for someone booked before they are a client.
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("client.client_id", ondelete="CASCADE"), index=True)
+    guest_first_name: Mapped[str | None] = mapped_column(Text)
+    guest_last_name: Mapped[str | None] = mapped_column(Text)
     tech_id: Mapped[int] = mapped_column(ForeignKey("tech.tech_id"), index=True)
     location_id: Mapped[int | None] = mapped_column(ForeignKey("location.location_id"), index=True)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

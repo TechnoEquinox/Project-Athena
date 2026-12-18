@@ -10,6 +10,8 @@ import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Message from 'primevue/message'
 import ClientFormDialog from '../components/ClientFormDialog.vue'
+import LaptopFlag from '../components/LaptopFlag.vue'
+import { LAPTOP_QUESTIONS } from '../lib/laptop.js'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import DeviceFormDialog from '../components/DeviceFormDialog.vue'
 import { deleteClient, getClient, removeDevice } from '../clientsApi.js'
@@ -196,6 +198,18 @@ async function runConfirm() {
           <dt>ZIP code</dt><dd>{{ client.zipcode || '—' }}</dd>
           <dt>Languages</dt><dd>{{ client.languages.length ? client.languages.join(', ') : '—' }}</dd>
           <dt>Added</dt><dd>{{ formatDate(client.created_at) }}</dd>
+          <template v-if="client.laptop_connect">
+            <dt>Laptop ConneCT</dt>
+            <dd><LaptopFlag /> Participant</dd>
+            <dt>Laptop serial</dt><dd>{{ client.laptop_serial }}</dd>
+            <dt>Intake completed</dt><dd>{{ formatDate(client.laptop_intake_at) }}</dd>
+            <dt>Eligibility</dt>
+            <dd>
+              <ul class="plain">
+                <li v-for="q in LAPTOP_QUESTIONS" :key="q.key">✓ {{ q.label }}</li>
+              </ul>
+            </dd>
+          </template>
         </dl>
       </template>
     </Card>

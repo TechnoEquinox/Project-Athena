@@ -13,7 +13,7 @@ from app.email_send import EmailError
 from app.extensions import db
 from app.models import AuditLog, Client, EmailQueue, EmailSettings, EmailTemplate
 from tests.test_appointments import api, login_as
-from tests.test_scheduling import BASE, MONDAY, admin, at, book, configured, places, s  # noqa: F401 (fixtures)
+from tests.test_scheduling import BASE, MONDAY, admin, at, book, configured, guest, places, s  # noqa: F401 (fixtures)
 
 EMAIL = "/api/admin/email"
 
@@ -176,6 +176,45 @@ def test_a_no_show_sends_nothing(app, client, admin, s, configured, on):
     booking = book(client, admin.csrf, at(9), s.ada, s.pat).get_json()["booking"]
     api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{booking['booking_id']}", {"status": "no_show"})
     assert [r for r in rows(app) if r[1] == "pending"] == []
+
+
+# ---------- someone who is not a client yet ----------
+
+def test_someone_who_is_not_a_client_yet_gets_no_emails(app, client, admin, s, configured, on, sent):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"starts_at": at(10).isoformat()})
+    api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "cancelled"})
+    api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "scheduled"})
+    assert rows(app) == []
+    assert run_mailer(app) == 0 and sent == []
+
+
+def test_a_client_record_made_ahead_of_time_brings_the_reminder_but_no_late_confirmation(app, client, admin, s, configured, on):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    api(client, admin.csrf, "PUT", f"{BASE}/bookings/{bid}/client", {"client_id": s.ada})
+    assert rows(app) == [("reminder", "pending")]
+    with app.app_context():
+        reminder = db.session.scalar(select(EmailQueue))
+        assert reminder.send_at == at(9) - timedelta(hours=24)
+
+
+def test_a_client_record_made_less_than_a_day_before_gets_no_reminder(app, client, admin, s, configured, on, monkeypatch):
+    from app.auth import clock
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    monkeypatch.setattr(clock, "now", lambda: at(9) - timedelta(hours=3))
+    api(client, admin.csrf, "PUT", f"{BASE}/bookings/{bid}/client", {"client_id": s.ada})
+    assert rows(app) == []
+
+
+def test_a_client_record_made_during_the_appointment_still_gets_the_follow_up(app, client, admin, s, configured, on, fake_clock, sent):
+    bid = guest(client, admin.csrf, at(9), s.pat).get_json()["booking"]["booking_id"]
+    api(client, admin.csrf, "PUT", f"{BASE}/bookings/{bid}/client", {"client_id": s.ada})
+    api(client, admin.csrf, "PATCH", f"{BASE}/bookings/{bid}", {"status": "completed"})
+    with app.app_context():
+        followup = db.session.scalar(select(EmailQueue).where(EmailQueue.kind == "followup"))
+        assert followup.status == "pending" and followup.send_at == fake_clock.t + timedelta(hours=24)
+    fake_clock.advance(hours=25)
+    assert run_mailer(app) == 1 and sent[0]["to"] == "ada@example.org"
 
 
 # ---------- sending ----------

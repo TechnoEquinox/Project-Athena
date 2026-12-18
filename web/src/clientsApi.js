@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Connor Bailey
 
-import { api, qs } from './api'
+import { api, download, qs } from './api'
+import { saveFile } from './lib/download'
 
 const base = '/api/clients'
 
@@ -24,6 +25,12 @@ export async function updateClient(id, data) {
 
 export async function deleteClient(id) {
   return (await api.delete(`${base}/${id}`)).deleted
+}
+
+/** Download every Laptop ConneCT participant as a CSV. */
+export async function downloadLaptopReport() {
+  const { blob, filename } = await download(`${base}/laptop-report`)
+  saveFile(blob, filename ?? 'athena-laptop-connect.csv')
 }
 
 export async function addDevice(clientId, data) {

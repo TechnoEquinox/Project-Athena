@@ -129,7 +129,7 @@ export const AUDIT_ACTIONS = [
   'client_created', 'client_updated', 'client_deleted', 'client_restored',
   'device_added', 'device_updated', 'device_removed', 'device_restored',
   'appointment_created', 'appointment_updated', 'appointment_deleted', 'appointment_restored',
-  'booking_created', 'booking_updated', 'booking_deleted', 'navigator_availability_updated',
+  'booking_created', 'booking_updated', 'booking_deleted', 'booking_client_linked', 'navigator_availability_updated',
   'time_off_created', 'time_off_updated', 'time_off_deleted',
   'call_created', 'call_updated', 'call_deleted', 'call_restored',
   'location_created', 'location_renamed', 'location_deactivated', 'location_reactivated',
