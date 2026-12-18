@@ -113,7 +113,7 @@ async function exportReport(report) {
       class="dash-top-right"
       label="Generate Laptop ConneCT Report"
       icon="pi pi-download"
-      severity="secondary"
+      severity="info"
       :loading="laptopBusy"
       @click="generateLaptopReport"
     />

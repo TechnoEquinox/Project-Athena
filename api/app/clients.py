@@ -259,8 +259,10 @@ def create_client():
     extra = {"forced_duplicate": True} if matches else {}
     names = [k for k, v in fields.items() if v not in (None, [], False) and k not in LAPTOP_DERIVED]
     _audit_fields("client_created", client, names, **extra)
+    if client.laptop_connect:
+        _add_laptop_connect_device(client)
     db.session.commit()
-    return jsonify(client=_client_json(client, [])), 201
+    return jsonify(client=_client_json(client, _devices_of(client.client_id))), 201
 
 
 @bp.patch("/<int:client_id>")
@@ -284,17 +286,39 @@ def update_client(client_id):
         except ValidationError as exc:
             return _invalid(exc)
 
+    was_participant = client.laptop_connect
     changed = [k for k, v in fields.items() if getattr(client, k) != v and k not in LAPTOP_DERIVED]
     for key in changed:
         setattr(client, key, fields[key])
     for key in LAPTOP_DERIVED:   # the intake answers and date move together with the flag
         if key in fields:
-            setattr(client, key, fields[key])
+                        setattr(client, key, fields[key])
     if changed:
         _audit_fields("client_updated", client, changed)
+    if client.laptop_connect and not was_participant:
+        _add_laptop_connect_device(client)
     db.session.commit()
     return jsonify(client=_client_json(client, _devices_of(client_id)))
 
+# Every Laptop ConneCT laptop is the same model, so a participant has it added to their device list 
+LAPTOP_CONNECT_DEVICE = {"device_type": "Laptop", "description": "Dell Pro 16 (Laptop ConneCT)"}
+
+def _add_laptop_connect_device(client: Client) -> None:
+    """Record the program's laptop in the client's devices, unless it is already there (for example, they left the
+    program and joined again)."""
+    already = db.session.scalar(
+        select(ClientDevice.device_id).where(
+            ClientDevice.client_id == client.client_id, ClientDevice.deleted_at.is_(None),
+            ClientDevice.device_type == LAPTOP_CONNECT_DEVICE["device_type"],
+            ClientDevice.description == LAPTOP_CONNECT_DEVICE["description"],
+        ).limit(1)
+    )
+    if already is not None:
+        return
+    device = ClientDevice(client_id=client.client_id, **LAPTOP_CONNECT_DEVICE)
+    db.session.add(device)
+    db.session.flush()
+    _audit_fields("device_added", client, list(LAPTOP_CONNECT_DEVICE), device_id=device.device_id, laptop_connect=True)
 
 LAPTOP_DERIVED = (
     "laptop_intake_at", "laptop_age_18", "laptop_library_card", "laptop_assistance_program", "laptop_no_home_device",

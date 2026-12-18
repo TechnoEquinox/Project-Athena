@@ -8,7 +8,7 @@ import Message from 'primevue/message'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import { formatYmd, parseYmd } from '../lib/admin'
-import { INTERVAL_OPTIONS, MODE_OPTIONS, presetOptions, rangeLabel } from '../lib/dashboard'
+import { INTERVAL_OPTIONS, MODE_OPTIONS, presetOptions, rangeLabel, resolveRange } from '../lib/dashboard'
 import { useDashboard } from '../stores/dashboard'
 
 const store = useDashboard()
@@ -21,14 +21,16 @@ const picker = ref(null)
 watch(
   () => [store.from, store.to],
   ([from, to]) => { picker.value = from && to ? [parseYmd(from), parseYmd(to)] : null },
-  { immediate: true },
+    { immediate: true },
 )
 
-function onRange(value) {
+// Start picked, end still to come
+const needsEnd = computed(() => Array.isArray(picker.value) && !!picker.value[0] && !picker.value[1])
+
+function onRange(next) {
+  const { value, complete } = resolveRange(picker.value, next)
   picker.value = value
-  if (Array.isArray(value) && value[0] && value[1]) {
-    store.setCustom(formatYmd(value[0]), formatYmd(value[1]))
-  }
+  if (complete) store.setCustom(formatYmd(value[0]), formatYmd(value[1]))
 }
 </script>
 
@@ -52,11 +54,13 @@ function onRange(value) {
         :model-value="picker"
         input-id="dash-custom"
         selection-mode="range"
+        hide-on-range-selection
         show-icon
         :manual-input="false"
         placeholder="Pick a start and end"
         @update:model-value="onRange"
       />
+      <small v-if="needsEnd" class="muted" role="status">Start date set. Now pick the end date.</small>
     </div>
     <div class="ctl">
       <label id="dash-interval-label">Group by</label>

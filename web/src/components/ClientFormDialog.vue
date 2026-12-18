@@ -28,6 +28,7 @@ const visible = defineModel('visible', { type: Boolean, default: false })
 const emit = defineEmits(['saved'])
 
 const form = ref(emptyClientForm())
+const errors = ref({})
 const error = ref('')
 const busy = ref(false)
 const duplicates = ref([])

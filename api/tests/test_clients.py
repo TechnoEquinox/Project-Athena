@@ -751,3 +751,61 @@ def test_each_download_is_logged_without_any_client_details(app, client, csrf):
     client.get(REPORT)
     [row] = audit_rows(app, "laptop_report_exported")
     assert row.actor == "navigator" and row.detail == {"rows": 1}
+
+# ---------- Laptop ConneCT adds the laptop as a device ----------
+
+def devices_of(client, csrf, client_id):
+    return api(client, csrf, "GET", f"{BASE}/{client_id}").get_json()["client"]["devices"]
+
+
+def test_a_new_participant_gets_the_laptop_as_a_device(client, csrf):
+    resp = api(client, csrf, "POST", BASE, {**VALID, **laptop()})
+    created = resp.get_json()["client"]
+    assert [(d["device_type"], d["description"]) for d in created["devices"]] == [("Laptop", "Dell Pro 16 (Laptop ConneCT)")]
+    assert len(devices_of(client, csrf, created["client_id"])) == 1
+
+
+def test_an_ordinary_new_client_gets_no_device(client, csrf):
+    made = make(client, csrf)
+    assert devices_of(client, csrf, made["client_id"]) == []
+
+
+def test_enrolling_an_existing_client_adds_the_device_and_keeps_theirs(client, csrf):
+    made = make(client, csrf)
+    cid = made["client_id"]
+    api(client, csrf, "POST", f"{BASE}/{cid}/devices", {"device_type": "Phone", "description": "Pixel"})
+    resp = api(client, csrf, "PATCH", f"{BASE}/{cid}", laptop())
+    assert sorted(d["device_type"] for d in resp.get_json()["client"]["devices"]) == ["Laptop", "Phone"]
+
+
+def test_later_edits_do_not_add_the_device_again(client, csrf):
+    made = make(client, csrf, **laptop())
+    cid = made["client_id"]
+    api(client, csrf, "PATCH", f"{BASE}/{cid}", {"laptop_serial": "SN-2"})
+    api(client, csrf, "PATCH", f"{BASE}/{cid}", {"zipcode": "06410"})
+    assert len(devices_of(client, csrf, cid)) == 1
+
+
+def test_leaving_the_program_keeps_the_device_and_rejoining_does_not_duplicate_it(client, csrf):
+    made = make(client, csrf, **laptop())
+    cid = made["client_id"]
+    api(client, csrf, "PATCH", f"{BASE}/{cid}", {"laptop_eligibility": None})
+    assert len(devices_of(client, csrf, cid)) == 1
+    api(client, csrf, "PATCH", f"{BASE}/{cid}", laptop())
+    assert len(devices_of(client, csrf, cid)) == 1
+
+
+def test_rejoining_after_the_device_was_deleted_adds_it_again(client, csrf):
+    made = make(client, csrf, **laptop())
+    cid = made["client_id"]
+    [device] = devices_of(client, csrf, cid)
+    assert api(client, csrf, "DELETE", f"{BASE}/{cid}/devices/{device['device_id']}").status_code == 200
+    api(client, csrf, "PATCH", f"{BASE}/{cid}", {"laptop_eligibility": None})
+    api(client, csrf, "PATCH", f"{BASE}/{cid}", laptop())
+    assert len(devices_of(client, csrf, cid)) == 1
+
+
+def test_the_automatic_device_is_audited_without_the_serial(app, client, csrf):
+    make(client, csrf, **laptop(laptop_serial="SN-HIDDEN-1"))
+    [row] = audit_rows(app, "device_added")
+    assert "HIDDEN" not in str(row.detail)

@@ -87,7 +87,17 @@ export function rangeProblem(from, to) {
   if (!from || !to) return 'Pick a start and an end date.'
   if (from > to) return 'The start date must be on or before the end date.'
   if (daysBetween(from, to) >= MAX_RANGE_DAYS) return 'Choose a range of about ten years or less.'
-  return ''
+    return ''
+}
+
+export function resolveRange(previous, next) {
+  if (!Array.isArray(next) || !next[0]) return { value: null, complete: false }
+  if (next[1]) return { value: [next[0], next[1]], complete: true }
+  const waiting = Array.isArray(previous) && previous[0] && !previous[1]
+  if (waiting && next[0].getTime() < previous[0].getTime()) {
+    return { value: [next[0], previous[0]], complete: true }
+  }
+  return { value: [next[0], null], complete: false }
 }
 
 const TITLES = { month: 'This month', quarter: 'This quarter', year: 'This year' }

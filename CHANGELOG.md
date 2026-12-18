@@ -91,3 +91,5 @@
 - Clients can now be marked as taking part in the Laptop ConneCT program. In the client form, "Check Laptop ConneCT Eligibility" opens an eligibility checklist. Athena confirms the client is eligible and asks for the laptop's serial number. Client get a red laptop flag on their page, with the serial number, the date the intake was done and the answers.
 - The dashboard has a new "Generate Laptop ConneCT Report" button, on the right across from the calls-waiting button. It downloads a CSV of every Laptop ConneCT participant: name, email and phone (when they have them), intake date, serial number and the four eligibility answers. Because it holds client details, each download is recorded in the audit log (who, and how many rows). 
 - Reformatted the "calls waiting for a response" button on the Dashboard.
+- Fixed an issue with the dashboard's custom date range not allowing the user to select the end date of the custom range.
+- Marking a client as a Laptop ConneCT participant now also adds the program's laptop to their devices automatically.
