@@ -18,6 +18,6 @@ argon2-cffi-bindings==26.2.0
 cffi==2.1.1
 cryptography==51.0.1
 pycparser==3.12
-PyOTP==2.12.4
+PyOTP==2.12.5
 tzdata==2026.6
 nh3==0.3.8
