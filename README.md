@@ -43,8 +43,6 @@ Project Athena is currently in a **development preview**. A full v1.0 release is
 
 ![Athena client screen, listing client information, client devices, client unique appointments, and client call log](docs/screenshots/example-client.png)
 
-![Athena call log, showing calls with no action required, outgoing calls, needs calls, and more](docs/screenshots/example-call-log.png)
-
 ![Athena example of logging a call (inbound/outbound)](docs/screenshots/example-call-logging.png)
 
 ![Athena calendar allowing digital navigators to book and view appointments](docs/screenshots/demo-calendar.png)
