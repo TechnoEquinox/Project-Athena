@@ -8,11 +8,12 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import MultiSelect from 'primevue/multiselect'
+import Select from 'primevue/select'
 import { createClient, updateClient } from '../clientsApi'
 import LaptopEligibilityDialog from './LaptopEligibilityDialog.vue'
 import LaptopFlag from './LaptopFlag.vue'
 import {
-  MAX_LANGUAGES, buildClientPayload, emptyClientForm, fieldErrorFrom, formatPhone, languageOptions,
+   MAX_LANGUAGES, buildClientPayload, buildDevicePayload, deviceTypeOptions, emptyClientForm, emptyDeviceForm, fieldErrorFrom, formatPhone, languageOptions,
 } from '../lib/forms'
 
 const props = defineProps({
@@ -33,6 +34,7 @@ const error = ref('')
 const busy = ref(false)
 const duplicates = ref([])
 const showEligibility = ref(false)
+const devices = ref([])
 
 // The eligibility check passed: the client is a Laptop ConneCT participant once a serial number is entered.
 function enroll(answers) {
@@ -57,6 +59,7 @@ watch(visible, (open) => {
     errors.value = {}
     error.value = ''
     duplicates.value = []
+    devices.value = []
   }
 })
 
@@ -69,11 +72,13 @@ function useExisting(match) {
 const canSave = () =>
   form.value.first_name.trim() && form.value.last_name.trim()
   && (!form.value.laptop_eligibility || form.value.laptop_serial.trim())
+  && devices.value.every((d) => d.device_type)
 
 async function save(force = false) {
   error.value = ''
   errors.value = {}
   const payload = buildClientPayload(form.value, props.client)
+  if (!props.client && devices.value.length) payload.devices = devices.value.map((d) => buildDevicePayload(d))
   if (props.client && Object.keys(payload).length === 0) {
     visible.value = false
     return
@@ -168,6 +173,33 @@ async function save(force = false) {
         />
       <small v-if="errors.languages" class="problem">{{ errors.languages }}</small>
 
+      <template v-if="!client">
+        <label>Devices (optional)</label>
+        <div v-for="(d, i) in devices" :key="i" class="device">
+          <Select
+            v-model="d.device_type" :options="deviceTypeOptions()" placeholder="Type"
+            :aria-label="`Device ${i + 1} type`"
+          />
+          <InputText
+            v-model="d.description" placeholder="Description (optional)" autocomplete="off"
+            :aria-label="`Device ${i + 1} description`" fluid
+          />
+          <Button
+            type="button" label="Remove" size="small" text severity="danger" :aria-label="`Remove device ${i + 1}`"
+            @click="devices.splice(i, 1)"
+          />
+        </div>
+        <div>
+          <Button
+            type="button" label="Add device" size="small" severity="secondary" outlined
+            :disabled="devices.length >= 10" @click="devices.push(emptyDeviceForm())"
+          />
+        </div>
+        <small v-if="errors.devices || errors.device_type || errors.description" class="problem">
+          {{ errors.devices || errors.device_type || errors.description }}
+        </small>
+      </template>
+
       <div v-if="!form.laptop_eligibility">
         <Button
           type="button" label="Check Laptop ConneCT Eligibility" icon="pi pi-check-square" severity="secondary"
@@ -197,6 +229,7 @@ async function save(force = false) {
 </template>
 
 <style scoped>
+.device { display: grid; grid-template-columns: 9rem 1fr auto; gap: 0.4rem; align-items: center; }
 .matches { padding-left: 1.1rem; margin: 0 0 1rem; }
 .muted { color: #6b7280; font-size: 0.9rem; }
 .laptop { border: 1px solid #fecaca; background: #fef2f2; border-radius: 8px; padding: 0.75rem; display: grid; gap: 0.4rem; }

@@ -96,3 +96,4 @@
 
 ## v0.9.3
 - The Email tab on the Admin page now has an "Email queue" table showing emails due in the next month, and emails sent or not sent in the past week, with the reason for any that failed or were skipped
+- Fixed an issue where devices were unable to be added while creating a client from the Calendar 

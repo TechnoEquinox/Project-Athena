@@ -809,3 +809,20 @@ def test_the_automatic_device_is_audited_without_the_serial(app, client, csrf):
     make(client, csrf, **laptop(laptop_serial="SN-HIDDEN-1"))
     [row] = audit_rows(app, "device_added")
     assert "HIDDEN" not in str(row.detail)
+
+def test_new_client_can_be_saved_with_devices(app, client, csrf):
+    response = api(client, csrf, "POST", BASE, {
+        "first_name": "Dee", "last_name": "Vice",
+        "devices": [{"device_type": "Phone", "description": "iPhone 13"}, {"device_type": "Tablet"}],
+    })
+    assert response.status_code == 201
+    assert [d["device_type"] for d in response.get_json()["client"]["devices"]] == ["Phone", "Tablet"]
+
+
+def test_a_bad_device_saves_neither_the_client_nor_devices(app, client, csrf):
+    response = api(client, csrf, "POST", BASE, {
+        "first_name": "Dee", "last_name": "Vice", "devices": [{"description": "no type"}],
+    })
+    assert response.status_code == 400
+    with app.app_context():
+        assert db.session.scalars(select(Client)).all() == []

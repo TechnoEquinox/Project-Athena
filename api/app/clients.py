@@ -231,8 +231,12 @@ def create_client():
     force = data.pop("force", False)
     if not isinstance(force, bool):
         return _bad_request()
+    devices = data.pop("devices", [])
+    if not isinstance(devices, list) or len(devices) > 10 or not all(isinstance(d, dict) for d in devices):
+        return _invalid(ValidationError("devices", "Add at most 10 devices."))
     try:
         fields = clean_client(data, partial=False)
+        devices = [clean_device(d, partial=False) for d in devices]
     except ValidationError as exc:
         return _invalid(exc)
     if fields.get("laptop_serial") and _serial_in_use(fields["laptop_serial"]):
@@ -259,6 +263,11 @@ def create_client():
     extra = {"forced_duplicate": True} if matches else {}
     names = [k for k, v in fields.items() if v not in (None, [], False) and k not in LAPTOP_DERIVED]
     _audit_fields("client_created", client, names, **extra)
+    for device_fields in devices:   # saved in the same transaction: the client and devices, or neither
+        device = ClientDevice(client_id=client.client_id, **device_fields)
+        db.session.add(device)
+        db.session.flush()
+        _audit_fields("device_added", client, [k for k, v in device_fields.items() if v is not None], device_id=device.device_id)
     if client.laptop_connect:
         _add_laptop_connect_device(client)
     db.session.commit()
