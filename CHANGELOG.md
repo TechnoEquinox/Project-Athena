@@ -93,3 +93,6 @@
 - Reformatted the "calls waiting for a response" button on the Dashboard.
 - Fixed an issue with the dashboard's custom date range not allowing the user to select the end date of the custom range.
 - Marking a client as a Laptop ConneCT participant now also adds the program's laptop to their devices automatically.
+
+## v0.9.3
+- The Email tab on the Admin page now has an "Email queue" table showing emails due in the next month, and emails sent or not sent in the past week, with the reason for any that failed or were skipped
