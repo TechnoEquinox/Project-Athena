@@ -2,9 +2,10 @@
 # Copyright (C) 2026 Connor Bailey
 
 """Admin-only: email settings, the wording of each email, and test emails."""
+from datetime import timedelta
 
 from flask import Blueprint, current_app, g, jsonify, request
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from . import audit
 from .auth import clock
@@ -15,14 +16,16 @@ from .email_content import (
 from .email_queue import _tz, get_settings, get_template
 from .email_send import EmailError, send_email, smtp_configured, valid_address
 from .extensions import db
-from .models import EMAIL_KINDS, EmailQueue, EmailTemplate
+from .models import EMAIL_KINDS, Booking, Client, EmailQueue, EmailTemplate
 
 bp = Blueprint("email", __name__, url_prefix="/api/admin/email")
 
 MAX_SUBJECT = 200
 MAX_BODY = 20000
 MAX_FIELD = 200
-
+QUEUE_AHEAD = timedelta(days=31)    # how far ahead the queue table looks
+QUEUE_BEHIND = timedelta(days=7)    # how far back it keeps sent and unsent emails
+ 
 
 @bp.after_request
 def no_store(response):
@@ -136,6 +139,49 @@ def put_email_settings():
     db.session.commit()
     return jsonify(settings=_settings_json(row), smtp=_smtp_json(), queue=_queue_summary())
 
+def _queue_row(row: EmailQueue, booking: Booking, client: Client | None) -> dict:
+    if client is not None and (booking.deleted_at is not None or client.deleted_at is not None):
+        client = None   # removed records stay hidden here, as they do everywhere else
+    when = row.sent_at if row.status == "sent" else row.send_at
+    return {
+        "queue_id": row.queue_id, "kind": row.kind, "label": LABELS[row.kind][0], "status": row.status,
+        "when": when.isoformat(), "appointment_at": booking.starts_at.isoformat(),
+        "attempts": row.attempts, "error": row.last_error,
+        "client": None if client is None else {
+            "client_id": client.client_id, "first_name": client.first_name, "last_name": client.last_name,
+            "email": client.email,
+        },
+    }
+
+@bp.get("/queue")
+@roles_required("admin")
+def get_email_queue():
+    """Emails due in the next month, plus the ones sent or not sent in the past week.
+
+    Withdrawn emails (status "cancelled") are left out. A row that failed or was skipped has no
+    time of its own for that, so send_at (when it was last tried) stands in for it.
+    """
+    now = clock.now()
+    since = now - QUEUE_BEHIND
+    found = db.session.execute(
+        select(EmailQueue, Booking, Client)
+        .join(Booking, Booking.booking_id == EmailQueue.booking_id)
+        .outerjoin(Client, Client.client_id == Booking.client_id)
+        .where(or_(
+            # A removed appointment or client is never emailed, so it is not "waiting".
+            and_(EmailQueue.status == "pending", EmailQueue.send_at <= now + QUEUE_AHEAD,
+                 Booking.deleted_at.is_(None), Client.client_id.is_not(None), Client.deleted_at.is_(None)),
+            and_(EmailQueue.status == "sent", EmailQueue.sent_at >= since),
+            and_(EmailQueue.status.in_(("failed", "skipped")), EmailQueue.send_at >= since),
+        ))
+        .order_by(EmailQueue.send_at, EmailQueue.queue_id)
+    ).all()
+    rows = [_queue_row(*r) for r in found]
+    # Problems first (newest first), then what is waiting (soonest first), then what went out (newest first).
+    problems = [r for r in rows if r["status"] in ("failed", "skipped")]
+    waiting = [r for r in rows if r["status"] == "pending"]
+    sent = sorted((r for r in rows if r["status"] == "sent"), key=lambda r: r["when"])
+    return jsonify(emails=problems[::-1] + waiting + sent[::-1])
 
 @bp.get("/templates")
 @roles_required("admin")

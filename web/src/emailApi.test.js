@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrf } from './api'
 import {
-  getEmailSettings, listEmailTemplates, resetEmailTemplate, saveEmailSettings, saveEmailTemplate, sendTestEmail,
+  getEmailSettings, listEmailTemplates, listQueuedEmails, resetEmailTemplate, saveEmailSettings, saveEmailTemplate, sendTestEmail,
 } from './emailApi'
 
 function reply(status, body) {
@@ -33,6 +33,12 @@ describe('email API', () => {
     await saveEmailSettings({ enabled: true, library_name: 'Library' })
     expect(options().method).toBe('PUT')
     expect(JSON.parse(options().body)).toEqual({ enabled: true, library_name: 'Library' })
+  })
+
+  it('lists the queued emails', async () => {
+    fetchMock.mockReturnValue(reply(200, { emails: [{ queue_id: 3 }] }))
+    expect(await listQueuedEmails()).toEqual([{ queue_id: 3 }])
+    expect(url()).toBe('/api/admin/email/queue')
   })
 
   it('lists the templates', async () => {

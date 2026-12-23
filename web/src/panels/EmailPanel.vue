@@ -11,6 +11,7 @@ import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import EmailQueueTable from '../components/EmailQueueTable.vue'
 import {
   getEmailSettings, listEmailTemplates, resetEmailTemplate, saveEmailSettings, saveEmailTemplate, sendTestEmail,
 } from '../emailApi.js'
@@ -168,6 +169,9 @@ onMounted(async () => {
     <Message v-if="queue.last_failure" severity="warn" :closable="false" class="mb">
       The most recent failure: {{ queue.last_failure }}
     </Message>
+
+    <!-- what email is waiting to go out-->
+    <EmailQueueTable />
 
     <!-- library-wide settings -->
     <h4>Your library</h4>

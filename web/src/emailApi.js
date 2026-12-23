@@ -8,6 +8,10 @@ export const getEmailSettings = () => api.get('/api/admin/email/settings')
 
 export const saveEmailSettings = (settings) => api.put('/api/admin/email/settings', settings)
 
+export async function listQueuedEmails() {
+  return (await api.get('/api/admin/email/queue')).emails
+}
+
 export async function listEmailTemplates() {
   return (await api.get('/api/admin/email/templates')).templates
 }
