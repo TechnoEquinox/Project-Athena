@@ -23,6 +23,13 @@ export function toLocalISODate(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/** The date from one picker and the time of day from another, as an ISO string. */
+export function combineDateTime(day, time) {
+  const d = new Date(day)
+  d.setHours(time.getHours(), time.getMinutes(), 0, 0)
+  return d.toISOString()
+}
+
 export const formatSlot = (iso) =>
   new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 

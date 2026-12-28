@@ -23,6 +23,12 @@ export async function listSlots({ techId, date, excludeBookingId = null }) {
   return { slots, blocked }
 }
 
+/** For a custom time: { conflict, reasons }. No reasons means it is a normal open time. */
+export function checkTime({ techId, startsAt, excludeBookingId = null }) {
+  const extra = excludeBookingId ? `&exclude_booking_id=${excludeBookingId}` : ''
+  return api.get(`${BASE}/slots/check?tech_id=${techId}&starts_at=${encodeURIComponent(startsAt)}${extra}`)
+}
+
 /** Calendar feed for a time range. Fixed parameter order. */
 export async function listBookings({ from, to, techId = null }) {
   const params = [`from=${encodeURIComponent(from)}`, `to=${encodeURIComponent(to)}`]
