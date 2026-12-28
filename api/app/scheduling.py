@@ -202,6 +202,49 @@ def _slot_error(tech_id: int, starts_at: datetime, *, exclude_id: int | None = N
         return jsonify(error="slot_unavailable", message="That time is no longer available."), 409
     return None
 
+def _outside_availability(tech_id: int, starts_at: datetime, *, exclude_id: int | None = None):
+    """(overlaps another appointment, reasons this start is outside the navigator's normal availability).
+    No reasons means it is one of the usual open slots. The navigator must have availability set up."""
+    day = starts_at.astimezone(_tz()).date()
+    if starts_at in _slots_for(tech_id, day, exclude_id=exclude_id):
+        return False, []
+    s = _settings(tech_id)
+    ends_at = starts_at + timedelta(minutes=s.appointment_minutes)
+    busy = _busy(tech_id, starts_at, exclude_id=exclude_id)
+    if any(b.start < ends_at and starts_at < b.end for b in busy):
+        return True, []
+
+    reasons = []
+    closure = _closure(tech_id, day)
+    if closure:
+        reasons.append(f"The navigator has time off that day ({closure.description}).")
+    week = week_index(day, s.cycle_start, s.cycle_weeks)
+    inside = any(
+        datetime.combine(day, w.start_time, tzinfo=_tz()) <= starts_at
+        and ends_at <= datetime.combine(day, w.end_time, tzinfo=_tz())
+        for w in _windows(tech_id) if w.week == week and w.weekday == day.weekday()
+    )
+    buffer = timedelta(minutes=s.buffer_minutes)
+    if not inside:
+        reasons.append("It is outside the navigator's working hours.")
+    elif any(b.start < ends_at + buffer and starts_at < b.end + buffer for b in busy):
+        reasons.append(f"It is less than {s.buffer_minutes} minutes from another appointment.")
+    elif not closure:
+        reasons.append("It is not one of the navigator's usual start times.")
+    return False, reasons
+
+
+def _time_problem(tech_id: int, starts_at: datetime, override: bool, *, exclude_id: int | None = None):
+    """(error response or None, whether this is an override of the navigator's availability)."""
+    if not override or _settings(tech_id) is None:
+        return _slot_error(tech_id, starts_at, exclude_id=exclude_id), False
+    if starts_at <= clock.now():
+        return (jsonify(error="time_in_past", message="Pick a time in the future."), 422), False
+    conflict, reasons = _outside_availability(tech_id, starts_at, exclude_id=exclude_id)
+    if conflict:   # an override never double-books
+        return (jsonify(error="time_conflict", message="That overlaps another appointment."), 409), False
+    return None, bool(reasons)
+
 
 def _tech_for_write(fields_tech_id):
     """Any navigator can book an appointment for any other navigator (including themselves)."""
@@ -362,6 +405,21 @@ def list_slots():
         blocked={"description": closure.description} if closure else None,
     )
 
+@bp.get("/slots/check")
+@roles_required(*WRITERS)
+def check_time():
+    """What would be unusual about a custom start time, so the person can be warned before booking it."""
+    try:
+        tech_id = _int_arg("tech_id", 0, 1)
+        exclude = _int_arg("exclude_booking_id", 0, 0) or None
+        starts_at = _timestamp(request.args.get("starts_at"), "starts_at")
+    except (ValidationError, ValueError):
+        return _bad_request()
+    tech = db.session.get(Tech, tech_id) if tech_id else None
+    if tech is None or not tech.is_active or _settings(tech_id) is None:
+        return _not_found()
+    conflict, reasons = _outside_availability(tech_id, starts_at, exclude_id=exclude)
+    return jsonify(conflict=conflict, reasons=reasons)
 
 # ---------- bookings ----------
 
@@ -426,6 +484,11 @@ def _status(value):
         raise ValidationError("status", "Not a valid status.")
     return value
 
+def _flag(value):
+    if not isinstance(value, bool):
+        raise ValidationError("override", "Must be true or false.")
+    return value
+
 
 def _clean_booking(data: dict, *, partial: bool) -> dict:
     cleaners = {
@@ -437,6 +500,7 @@ def _clean_booking(data: dict, *, partial: bool) -> dict:
         "starts_at": _timestamp,
         "notes": clean_notes,
         "status": _status,
+        "override": _flag,      # book outside the navigator's normal availability
     }
     for key in data:
         if key not in cleaners or (partial and key in ("client_id", "tech_id", "location_id", "guest_first_name", "guest_last_name")):
@@ -482,7 +546,7 @@ def create_booking():
     tech, error = _tech_for_write(fields.get("tech_id"))
     if error:
         return error
-    problem = _slot_error(tech.tech_id, fields["starts_at"])
+    problem, overridden = _time_problem(tech.tech_id, fields["starts_at"], fields.get("override", False))
     if problem:
         return problem
     s = _settings(tech.tech_id)
@@ -500,7 +564,7 @@ def create_booking():
         return jsonify(error="slot_unavailable", message="That time is no longer available."), 409
     names = ["client_id" if client else "guest_name", "starts_at", "tech_id"] + (["location_id"] if booking.location_id else []) + (
         ["notes"] if booking.notes else []
-    )
+    ) + (["outside_availability"] if overridden else [])
     _audit("booking_created", booking, names)
     email_queue.on_booking_created(booking)
     db.session.commit()
@@ -536,13 +600,17 @@ def update_booking(booking_id):
     old_start, old_status = booking.starts_at, booking.status
     new_start = fields.get("starts_at")
     if new_start is not None and new_start != booking.starts_at:
-        problem = _slot_error(booking.tech_id, new_start, exclude_id=booking.booking_id)
+        problem, overridden = _time_problem(
+            booking.tech_id, new_start, fields.get("override", False), exclude_id=booking.booking_id,
+        )
         if problem:
             return problem
         s = _settings(booking.tech_id)
         booking.starts_at = new_start
         booking.ends_at = new_start + timedelta(minutes=s.appointment_minutes)
         changed.append("starts_at")
+        if overridden:
+            changed.append("outside_availability")
     for key in ("notes", "status"):
         if key in fields and getattr(booking, key) != fields[key]:
             setattr(booking, key, fields[key])
