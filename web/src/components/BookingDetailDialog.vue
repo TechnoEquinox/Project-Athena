@@ -26,6 +26,7 @@ const error = ref('')
 const busy = ref(false)
 const moving = ref(false)
 const newStart = ref(null)
+const override = ref(false)
 const confirmDelete = ref(false)
 const askLog = ref(false)
 const creatingClient = ref(false)
@@ -49,6 +50,7 @@ watch(() => [visible.value, props.bookingId], async ([open, id]) => {
   booking.value = null
   moving.value = false
   newStart.value = null
+  override.value = false
   error.value = ''
   if (!open || !id) return
   try {
@@ -109,7 +111,9 @@ async function onClientReady(client) {
 }
 
 const setStatus = (status) => run(() => updateBooking(booking.value.booking_id, { status }))
-const reschedule = () => run(() => updateBooking(booking.value.booking_id, { starts_at: newStart.value }))
+const reschedule = () => run(() => updateBooking(booking.value.booking_id, {
+  starts_at: newStart.value, ...(override.value && { override: true }),
+}))
 const remove = () => run(async () => {
   await deleteBooking(booking.value.booking_id)
   confirmDelete.value = false
@@ -146,10 +150,10 @@ const remove = () => run(async () => {
 
       <div v-if="moving" class="move">
         <SlotPicker
-          v-model="newStart" :tech-id="booking.tech.tech_id"
+          v-model="newStart" v-model:override="override" :tech-id="booking.tech.tech_id"
           :exclude-booking-id="booking.booking_id" :initial-date="new Date(booking.starts_at)"
         />
-        <Button label="Move" :disabled="!newStart" :loading="busy" @click="reschedule" />
+        <Button :label="override ? 'Move anyway' : 'Move'" :severity="override ? 'warn' : undefined" :disabled="!newStart" :loading="busy" @click="reschedule" />
         <Button label="Never mind" text severity="secondary" @click="moving = false" />
       </div>
     </template>

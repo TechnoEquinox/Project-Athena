@@ -93,3 +93,11 @@
 - Reformatted the "calls waiting for a response" button on the Dashboard.
 - Fixed an issue with the dashboard's custom date range not allowing the user to select the end date of the custom range.
 - Marking a client as a Laptop ConneCT participant now also adds the program's laptop to their devices automatically.
+
+## v0.9.3
+- The Email tab on the Admin page now has an "Email queue" table showing emails due in the next month, and emails sent or not sent in the past week, with the reason for any that failed or were skipped
+- Fixed an issue where devices were unable to be added while creating a client from the Calendar 
+- Appointments can now be booked or moved outside of a Digital Navigator's normal availability, with a custom time. Athena will show a warning, refuse double-booking, and notes the override in the audit log
+- Updated dependency *pyotp* from **2.12.4** to **2.12.5**
+- Updated dependency *vite* from **8.4.2** to **8.4.4**
+- Updated dependency *vue-router* from **5.6.1** to **5.7.1**

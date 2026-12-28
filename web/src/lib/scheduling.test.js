@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  addDaysISO, affectedMessage, logPrefill, buildTimeOffPayload, emptyTimeOffForm, formatDateRange, formFromTimeOff,
+  addDaysISO, combineDateTime, affectedMessage, logPrefill, buildTimeOffPayload, emptyTimeOffForm, formatDateRange, formFromTimeOff,
   timeOffEvents, timeOffProblem, timeOffWho,
   availabilityProblem, buildAvailabilityPayload, buildDays, buildWindows, colorMap, contactRows,
   cycleWeekNumber, formFromAvailability, mondayOf, parseLocalDate, schedulingErrorMessage, summarize,
@@ -321,5 +321,12 @@ describe('logPrefill', () => {
     const p = logPrefill(b)
     expect(p.when).toEqual(new Date('2030-01-07T14:00:00+00:00'))
     expect(p.techId).toBe(4)
+  })
+})
+
+describe('custom appointment time', () => {
+  it('joins the chosen date with the chosen time of day', () => {
+    const joined = new Date(combineDateTime(new Date(2030, 0, 7), new Date(2026, 4, 1, 17, 30, 45)))
+    expect(joined).toEqual(new Date(2030, 0, 7, 17, 30))
   })
 })

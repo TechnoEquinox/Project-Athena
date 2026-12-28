@@ -375,3 +375,70 @@ def test_test_email_checks_its_input(client, admin, smtp, body, status):
 def test_test_email_needs_a_mail_server(client, admin):
     resp = api(client, admin.csrf, "POST", EMAIL + "/test", {"kind": "reminder", "to": "a@b.co"})
     assert resp.status_code == 409
+
+# ---------- the queue table ----------
+
+def test_queue_table_shows_waiting_sent_and_problem_emails(app, client, admin, s, configured, on, sent, fake_clock):
+    assert book(client, admin.csrf, at(9), s.ada, s.pat).status_code == 201
+    with app.app_context():   # the test booking is years away, so bring its reminder inside the month
+        db.session.scalar(select(EmailQueue).where(EmailQueue.kind == "reminder")).send_at = (
+            fake_clock.t + timedelta(days=1))
+        db.session.commit()
+    emails = client.get(f"{EMAIL}/queue").get_json()["emails"]
+    assert [(e["kind"], e["status"]) for e in emails] == [("confirmation", "pending"), ("reminder", "pending")]
+    assert emails[0]["client"]["client_id"] == s.ada
+    assert emails[0]["client"]["email"]
+
+    run_mailer(app)   # the confirmation is due now
+    emails = client.get(f"{EMAIL}/queue").get_json()["emails"]
+    assert [(e["kind"], e["status"]) for e in emails] == [("reminder", "pending"), ("confirmation", "sent")]
+
+    with app.app_context():
+        row = db.session.scalar(select(EmailQueue).where(EmailQueue.kind == "reminder"))
+        row.status, row.last_error, row.send_at = "failed", "Mailbox full", fake_clock.t
+        db.session.commit()
+    first = client.get(f"{EMAIL}/queue").get_json()["emails"][0]
+    assert (first["status"], first["error"]) == ("failed", "Mailbox full")
+
+
+def test_queue_table_looks_a_month_ahead_and_a_week_back(app, client, admin, s, configured, on, fake_clock):
+    assert book(client, admin.csrf, at(9), s.ada, s.pat).status_code == 201
+    now = fake_clock.t
+    with app.app_context():
+        booking_id = db.session.scalar(select(EmailQueue.booking_id).limit(1))
+        db.session.query(EmailQueue).delete()
+
+        def add(status, send_at, sent_at=None):
+            row = EmailQueue(booking_id=booking_id, kind="reminder", status=status, send_at=send_at, sent_at=sent_at)
+            db.session.add(row)
+            db.session.flush()
+            return row.queue_id
+
+        shown = {
+            add("pending", now - timedelta(days=40)),   # overdue: always shown
+            add("pending", now + timedelta(days=30)),
+            add("sent", now - timedelta(days=20), now - timedelta(days=6)),
+            add("failed", now - timedelta(days=6)),
+            add("skipped", now - timedelta(days=6)),
+        }
+        add("pending", now + timedelta(days=32))
+        add("sent", now - timedelta(days=8), now - timedelta(days=8))
+        add("failed", now - timedelta(days=8))
+        add("cancelled", now)
+        db.session.commit()
+    emails = client.get(f"{EMAIL}/queue").get_json()["emails"]
+    assert {e["queue_id"] for e in emails} == shown
+
+
+def test_queue_table_hides_removed_clients(app, client, admin, s, configured, on, sent, fake_clock):
+    assert book(client, admin.csrf, at(9), s.ada, s.pat).status_code == 201
+    run_mailer(app)
+    with app.app_context():
+        db.session.get(Client, s.ada).deleted_at = fake_clock.t
+        db.session.commit()
+    emails = client.get(f"{EMAIL}/queue").get_json()["emails"]
+    assert [(e["status"], e["client"]) for e in emails] == [("sent", None)]
+
+
+def test_queue_table_is_admin_only(app, client):
+    assert client.get(f"{EMAIL}/queue").status_code == 401

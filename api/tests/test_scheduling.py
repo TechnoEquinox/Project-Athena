@@ -740,3 +740,35 @@ def test_a_manager_sees_such_a_booking_without_contact_fields_on_the_feed(app, c
     mgr = login_as(app, client, "manager")
     rows_ = api(client, mgr.csrf, "GET", feed(at(0), at(23))).get_json()["bookings"]
     assert rows_[0]["client"] == {"client_id": None, "first_name": "Jo", "last_name": "Newcomer"}
+
+# ---------- booking outside normal availability ----------
+
+def check(client, start, tech_id):
+    return client.get(f"{BASE}/slots/check?" + urlencode({"tech_id": tech_id, "starts_at": iso(start)})).get_json()
+
+
+def test_a_time_outside_working_hours_needs_the_override(app, client, admin, s, configured):
+    assert book(client, admin.csrf, at(17), s.ada, s.pat).status_code == 409
+    assert book(client, admin.csrf, at(17), s.ada, s.pat, override=True).status_code == 201
+    with app.app_context():
+        detail = db.session.scalar(select(AuditLog.detail).where(AuditLog.action == "booking_created"))
+    assert "outside_availability" in detail["fields"]
+
+
+def test_an_override_never_double_books(client, admin, s, configured):
+    assert book(client, admin.csrf, at(9), s.ada, s.pat).status_code == 201
+    response = book(client, admin.csrf, at(9, 15), s.bare, s.pat, override=True)
+    assert (response.status_code, response.get_json()["error"]) == (409, "time_conflict")
+
+
+def test_the_check_explains_what_is_unusual(client, admin, s, configured):
+    assert check(client, at(9), s.pat) == {"conflict": False, "reasons": []}
+    assert "working hours" in check(client, at(17), s.pat)["reasons"][0]
+    assert "usual start times" in check(client, at(9, 10), s.pat)["reasons"][0]
+
+
+def test_a_booking_can_be_moved_outside_availability(client, admin, s, configured):
+    booking = book(client, admin.csrf, at(9), s.ada, s.pat).get_json()["booking"]
+    url = f"{BASE}/bookings/{booking['booking_id']}"
+    assert api(client, admin.csrf, "PATCH", url, {"starts_at": iso(at(17))}).status_code == 409
+    assert api(client, admin.csrf, "PATCH", url, {"starts_at": iso(at(17)), "override": True}).status_code == 200

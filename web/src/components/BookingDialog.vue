@@ -43,6 +43,7 @@ const techId = ref(null)
 const locationId = ref(null)
 const locations = ref([])
 const startsAt = ref(null)
+const override = ref(false)
 const notes = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -57,6 +58,7 @@ watch(visible, (open) => {
   firstName.value = ''
   lastName.value = ''
   startsAt.value = null
+  override.value = false
   locationId.value = null
   notes.value = ''
   error.value = ''
@@ -99,6 +101,7 @@ async function save() {
   error.value = ''
   try {
     const body = { starts_at: startsAt.value }
+    if (override.value) body.override = true
     if (isNew.value) {
       body.guest_first_name = firstName.value.trim()
       body.guest_last_name = lastName.value.trim()
@@ -154,7 +157,7 @@ async function save() {
         option-value="tech_id" placeholder="Pick a navigator" fluid
       />
     </div>
-    <SlotPicker v-model="startsAt" :tech-id="techId" :initial-date="initialDate" />
+    <SlotPicker v-model="startsAt" v-model:override="override" :tech-id="techId" :initial-date="initialDate" />
 
     <div class="field">
       <label for="book-location">Location</label>
@@ -175,7 +178,7 @@ async function save() {
 
     <template #footer>
       <Button label="Cancel" text severity="secondary" :disabled="busy" @click="visible = false" />
-      <Button label="Book" :disabled="!ready" :loading="busy" @click="save" />
+      <Button :label="override ? 'Book anyway' : 'Book'" :severity="override ? 'warn' : undefined" :disabled="!ready" :loading="busy" @click="save" />
     </template>
   </Dialog>
 </template>
