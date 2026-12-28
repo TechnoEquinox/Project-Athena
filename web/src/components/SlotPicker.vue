@@ -27,7 +27,7 @@ const error = ref('')
 const loading = ref(false)
 const custom = ref(false)
 const customTime = ref(null)
-const reason = ref([])
+const reasons = ref([])
 
 let sequence = 0
 async function load() {
@@ -79,7 +79,7 @@ async function checkCustom() {
   }
 }
 
-+watch(() => [custom.value, props.techId, day.value, customTime.value], checkCustom, { immediate: true })
+watch(() => [custom.value, props.techId, day.value, customTime.value], checkCustom, { immediate: true })
 
 </script>
 
